@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import OmniVoiceKazakhLab from "./OmniVoiceKazakhLab";
 
 const MAX_CHARACTERS = 1200;
 const DEFAULT_TEXT =
@@ -80,6 +81,7 @@ function formatDuration(seconds: number) {
 }
 
 export default function OmniVoiceStudio({ sourceText }: { sourceText?: string }) {
+  const [kazakhLab, setKazakhLab] = useState(false);
   const [text, setText] = useState(sourceText?.slice(0, MAX_CHARACTERS) || DEFAULT_TEXT);
   const [speed, setSpeed] = useState(1);
   const [steps, setSteps] = useState(8);
@@ -348,6 +350,8 @@ export default function OmniVoiceStudio({ sourceText }: { sourceText?: string })
     }
   }
 
+  if (kazakhLab) return <OmniVoiceKazakhLab sourceText={sourceText ?? text} onBack={() => setKazakhLab(false)} />;
+
   return (
     <section className="hero" id="omnivoice" style={{ paddingTop: 0 }}>
       <div className="hero-copy">
@@ -371,6 +375,10 @@ export default function OmniVoiceStudio({ sourceText }: { sourceText?: string })
           <span>0.70×–1.20×</span>
           <span>WAV 下载</span>
         </div>
+        <button className="preset" type="button" onClick={() => setKazakhLab(true)} style={{ marginTop: 18 }}>
+          <strong>进入 OmniVoice Kazakh 专项微调实验室</strong>
+          <small>六维声音设计 · 固定主播参考 · 长稿续传 · 非商业测试</small>
+        </button>
         <div className="broadcast-note">
           <div className="broadcast-index">GPU</div>
           <div>
