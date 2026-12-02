@@ -81,6 +81,7 @@ test('a cancelled or failed long job resumes completed chunks with the same immu
   let fail=true;const calls=[];
   const synth=async body=>{calls.push(body);if(body.index===1&&fail)throw new Error('upstream unavailable');return fakeAudio();};
   await assert.rejects(jobs.runOmniJob(spec,store,synth,undefined,new AbortController().signal),/upstream/u);
+  assert.deepEqual(values.get('last-spec'),spec,'reload must be able to restore the entire task, not only cached WAV parts');
   fail=false;const result=await jobs.runOmniJob(spec,store,synth,undefined,new AbortController().signal);
   assert.deepEqual(calls.map(x=>x.index),[0,1,1]);
   assert.equal(calls[1].reference.hash,calls[2].reference.hash);
@@ -134,4 +135,17 @@ test('original shared model receives its actual bilingual dropdown values',async
   assert.equal(response.status,200);
   assert.equal(response.headers.get('Content-Type'),'audio/wav');
   assert.ok((await response.arrayBuffer()).byteLength>1000);
+});
+test('an opaque Gradio error does not invent a quota diagnosis',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>String(url).endsWith('/_design_fn')
+    ?Response.json({event_id:'1234567890abcdef'})
+    :new Response('event: error\ndata: null\n\n'));
+  await assert.rejects(gateway.callGradio('https://demo.test','_design_fn',[],new AbortController().signal),error=>
+    /没有.*详情/u.test(error.message)&&!/配额/u.test(error.message));
+});
+test('a completed Gradio event without audio preserves the actual model error',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>String(url).endsWith('/_design_fn')
+    ?Response.json({event_id:'1234567890abcdef'})
+    :new Response('event: complete\ndata: [null,"Error: ValueError: unsupported condition"]\n\n'));
+  await assert.rejects(gateway.callGradio('https://demo.test','_design_fn',[],new AbortController().signal),/ValueError: unsupported condition/u);
 });

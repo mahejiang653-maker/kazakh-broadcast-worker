@@ -22,10 +22,17 @@ export async function callGradio(base:string,api:string,data:unknown[],signal:Ab
   const raw=new TextDecoder().decode(await limitedBytes(result,2*1024*1024));let event='',final:unknown=null;
   for(const line of raw.split(/\r?\n/u)){
     if(line.startsWith('event:'))event=line.slice(6).trim();
-    if(line.startsWith('data:')&&event==='error')throw new Error(`公共 GPU 生成失败：${line.slice(5).trim().slice(0,400)}`);
+    if(line.startsWith('data:')&&event==='error'){
+      const detail=line.slice(5).trim();
+      if(!detail||detail==='null')throw new Error('公共 GPU 生成失败，上游没有提供错误详情。已完成段落会保留，可稍后重试此段。');
+      throw new Error(`公共 GPU 生成失败：${detail.slice(0,400)}`);
+    }
     if(line.startsWith('data:')&&event==='complete')final=JSON.parse(line.slice(5));
   }
-  if(!Array.isArray(final)||!final[0]||typeof final[0]!=='object')throw new Error('没有收到完整音频；可能已达到公共 GPU 配额。');
+  if(!Array.isArray(final)||!final[0]||typeof final[0]!=='object'){
+    const detail=Array.isArray(final)&&typeof final[1]==='string'?final[1].slice(0,400):'';
+    throw new Error(detail?`没有收到完整音频：${detail}`:'没有收到完整音频，上游没有提供错误详情。已完成段落会保留，可稍后重试此段。');
+  }
   const url=String(final[0].url??'');const parsed=new URL(url);
   if(parsed.origin!==new URL(base).origin||!parsed.pathname.startsWith('/gradio_api/file='))throw new Error('推理服务返回无效音频地址。');
   const audio=await remote(url,{},signal,60000);if(!audio.ok)throw new Error(`音频下载失败（${audio.status}）。`);

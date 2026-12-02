@@ -16,6 +16,10 @@ export async function runOmniJob(spec:OmniJobSpec,store:JobStorage,synthesize:(b
   const check=()=>{if(signal.aborted)throw new Error('任务已暂停，已完成的段落已保存。');};check();
   if(spec.mode==='clone'&&(!spec.reference?.authorized||!spec.reference.text.trim()))throw new Error('需要本人或已授权的参考音频及准确文字。');
   const id=await jobFingerprint(spec),key=`job:${id}`;
+  // Persist the full condition as well as WAV parts, so a reload can restore
+  // the manuscript, reference and settings without retyping a long article.
+  await store.put('last-spec',spec);
+  await store.put(`spec:${id}`,spec);
   let state=await store.get<OmniJobState>(key);
   const chunks=planOmniText(spec.text,{strategy:spec.strategy,targetSeconds:spec.targetSeconds});
   if(!state)state={id,version:OMNI_LOCK.version,status:'running',chunks,segments:chunks.map(()=>({status:'pending',attempts:0})),updated:Date.now()};
