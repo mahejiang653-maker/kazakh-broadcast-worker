@@ -162,3 +162,12 @@ test('a completed Gradio event without audio preserves the actual model error',a
     :new Response('event: complete\ndata: [null,"Error: ValueError: unsupported condition"]\n\n'));
   await assert.rejects(gateway.callGradio('https://demo.test','_design_fn',[],new AbortController().signal),/ValueError: unsupported condition/u);
 });
+test('the Worker rejects redirects without requiring the fetch_redirect_error compatibility flag',async t=>{
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    calls++;assert.equal(init.redirect,'manual');
+    return new Response(null,{status:302,headers:{Location:'https://other.test/result'}});
+  });
+  await assert.rejects(gateway.callGradio('https://demo.test','_design_fn',[],new AbortController().signal),/重定向/u);
+  assert.equal(calls,1);
+});

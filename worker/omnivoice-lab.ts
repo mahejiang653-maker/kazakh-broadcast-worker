@@ -11,7 +11,13 @@ async function limitedBytes(r:Response|Request,max:number){
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   const output=new Uint8Array(size);let at=0;for(const p of pieces){output.set(p,at);at+=p.length;}return output;
 }
-async function remote(url:string,init:RequestInit,signal:AbortSignal,ms=30000){return fetch(url,{...init,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(ms)])});}
+async function remote(url:string,init:RequestInit,signal:AbortSignal,ms=30000){
+  // Older Workers compatibility dates reject redirect:'error' before I/O.
+  // Manual mode never follows a Location; reject it here on both runtimes.
+  const response=await fetch(url,{...init,redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(ms)])});
+  if(response.status>=300&&response.status<400){await response.body?.cancel();throw new Error('推理服务返回意外重定向；请求已停止。');}
+  return response;
+}
 
 export async function callGradio(base:string,api:string,data:unknown[],signal:AbortSignal){
   const submit=await remote(`${base}/gradio_api/call/${api}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data})},signal);
