@@ -1,0 +1,35 @@
+name: OmniVoice Kazakh isolated lab
+on:
+  push:
+    branches: ['feat/omnivoice-kazakh-lab-20261129']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: omnivoice-kazakh-lab
+  cancel-in-progress: true
+jobs:
+  verify-and-preview:
+    if: github.repository == 'mahejiang653-maker/kazakh-broadcast-worker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm ci
+      - run: python -m pip install numpy==2.4.3
+      - name: Verify OmniVoice conditions, stitching, resume and GPU adapter without loading weights
+        run: npm run test:omnivoice
+      - run: npx tsc -p tsconfig.omnivoice.json --noEmit --pretty false
+      - run: npm run build
+      - name: Deploy this branch to a separate lab Worker only
+        run: npx wrangler deploy --name kazakh-broadcast-worker-omnivoice-lab --var OMNIVOICE_KAZAKH_LAB_ENABLED:true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

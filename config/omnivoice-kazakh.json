@@ -1,0 +1,26 @@
+{
+  "version": "omnivoice-kazakh-lab-v1",
+  "upstream": {"repo": "k2-fsa/OmniVoice", "revision": "4d5ed0f0621507e8aebd4560bde316549e85c553"},
+  "tokenizer": {"repo": "bosonai/higgs-audio-v2-tokenizer", "revision": "815a03f1b57dcb5ae918db415f22cd0c8a6f0f54"},
+  "models": {
+    "legacy": {"id": "shyngys879/KazakhTTS-OmniVoice", "revision": "a2de2fba9c80c3ff88d59b6c9c3f7f2b2b40377d", "license": "not-stated-in-model-metadata", "space": "shyngys879/KazakhTTS-OmniVoice-Demo", "spaceRevision": "0bbdb229a6fe88b3c17ad2706100c66832e81d75", "baseUrl": "https://shyngys879-kazakhtts-omnivoice-demo.hf.space"},
+    "base": {"id": "k2-fsa/OmniVoice", "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1", "license": "Apache-2.0", "space": "k2-fsa/OmniVoice", "spaceRevision": "64deef91cf1f7bfdfc97ff07502b4cd47a0e361e", "baseUrl": "https://k2-fsa-omnivoice.hf.space"},
+    "kazakh": {"id": "ai4kazakh/omnivoice-kazakh", "revision": "fe745024f72c80d17f7a5d40422b56140d5ef22e", "license": "CC-BY-NC-4.0", "gated": true, "space": "CCRss/omnivoice-kazakh", "spaceRevision": "9bc7cac5898b50c46bae0ec3382be075539fc868", "baseUrl": "https://ccrss-omnivoice-kazakh.hf.space"}
+  },
+  "dataset": {"id": "NCSpeech/YO-CPT-kk", "revision": "a8c2d1a23de45c271d1ce5d458416f6bf11dd913", "annotationsLicense": "CC-BY-4.0", "recordingsLicense": "rights remain with original owners"},
+  "slots": {
+    "gender": ["male", "female"],
+    "age": ["teenager", "young adult", "middle-aged", "elderly", "child"],
+    "pitch": ["very low pitch", "low pitch", "moderate pitch", "high pitch", "very high pitch"],
+    "pace": ["very slow", "slow", "moderate", "fast", "very fast"],
+    "timbre": ["dark", "moderate", "bright"],
+    "quality": ["clear", "slightly-breathy", "breathy"]
+  },
+  "presets": [
+    {"id": "A", "name": "标准新闻男主播", "instruct": "male, middle-aged, low pitch, moderate, dark, clear"},
+    {"id": "B", "name": "青年新闻男主播", "instruct": "male, young adult, moderate pitch, moderate, moderate, clear"},
+    {"id": "C", "name": "深沉纪录片男主播", "instruct": "male, middle-aged, very low pitch, slow, dark, clear"},
+    {"id": "D", "name": "自然短视频男主播", "instruct": "male, young adult, moderate pitch, fast, bright, clear"},
+    {"id": "E", "name": "沉稳国际新闻男主播", "instruct": "male, middle-aged, low pitch, slow, dark, clear"}
+  ]
+}
