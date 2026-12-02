@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {build} from 'rolldown';
+import {createEvaluationStorage} from './omnivoice-eval-store.mjs';
 const {values}=parseArgs({options:{run:{type:'boolean',default:false},model:{type:'string',default:'kazakh'},mode:{type:'string',default:'design'},strategy:{type:'string',default:'semantic'},seconds:{type:'string',default:'30'},preset:{type:'string',default:'A'},text:{type:'string',default:'tests/fixtures/omnivoice-kazakh-4900.txt'},out:{type:'string',default:'outputs/omnivoice-eval'},reference:{type:'string'},transcript:{type:'string'},'reference-kind':{type:'string'},'noncommercial-research':{type:'boolean',default:false},'max-segments':{type:'string',default:'40'}}});
 if(!['legacy','base','kazakh'].includes(values.model)||!['design','clone'].includes(values.mode)||!['semantic','whole'].includes(values.strategy))throw new Error('Invalid evaluation case.');
 if(values.model==='kazakh'&&!values['noncommercial-research'])throw new Error('Kazakh case requires explicit --noncommercial-research; this does not grant gated weight access.');
@@ -24,11 +25,14 @@ try{
  const preset=contract.NEWS_VOICES.find(p=>p.id===values.preset);if(!preset)throw new Error('Unknown preset.');
  const spec={text,model:values.model,transport:'shared',mode:values.mode,voice:preset.voice,strategy:values.strategy,targetSeconds:Number(values.seconds),settings:{steps:32,guidance:2,denoise:true,speed:1,seed:null},reference,anchorDesign:true};
  const plan=contract.planOmniText(text,{strategy:spec.strategy,targetSeconds:spec.targetSeconds});
- const record={version:contract.OMNI_LOCK.version,model:contract.OMNI_LOCK.models[spec.model],textCharacters:text.length,source:values.text,mode:spec.mode,strategy:spec.strategy,targetSeconds:spec.targetSeconds,preset:values.preset,instruct:contract.buildInstruct(spec.voice),settings:spec.settings,referenceHash:reference?.hash??null,sourceReferenceKind:reference?.source??null,plan,segments:[],gpuPeakBytes:null,ageMeasured:null,speakerEmbeddingCosine:null,wordErrorRate:null,status:values.run?'running':'plan-only'};
+ const fingerprint=await contract.jobFingerprint(spec);
+ let previous=null;try{previous=JSON.parse(await readFile(join(folder,'case.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
+ if(previous&&previous.fingerprint!==fingerprint)throw new Error('This output folder belongs to another condition or a pre-checkpoint evaluation; choose a new --out folder.');
+ const record={version:contract.OMNI_LOCK.version,fingerprint,model:contract.OMNI_LOCK.models[spec.model],textCharacters:text.length,source:values.text,mode:spec.mode,strategy:spec.strategy,targetSeconds:spec.targetSeconds,preset:values.preset,instruct:contract.buildInstruct(spec.voice),settings:spec.settings,referenceHash:reference?.hash??null,sourceReferenceKind:reference?.source??null,plan,segments:previous?.segments??[],gpuPeakBytes:null,ageMeasured:null,speakerEmbeddingCosine:null,wordErrorRate:null,status:values.run?'running':'plan-only',runCount:(previous?.runCount??0)+(values.run?1:0)};
  await writeFile(join(folder,'case.json'),JSON.stringify(record,null,2));
  if(!values.run){console.log(JSON.stringify({status:'plan-only',characters:text.length,chunks:plan.length}));}
  else{
-  const memory=new Map(),store={get:async k=>memory.get(k),put:async(k,v)=>{memory.set(k,v);}};
+  const store=createEvaluationStorage(join(folder,'.job-cache'));
   let calls=0;const started=performance.now();
   const synthesize=async(body,signal)=>{
    if(++calls>Number(values['max-segments']))throw new Error('Evaluation request budget reached.');
@@ -44,7 +48,7 @@ try{
   };
   try{const result=await jobs.runOmniJob(spec,store,synthesize,undefined,new AbortController().signal);await writeFile(join(folder,'complete.wav'),new Uint8Array(await result.audio.arrayBuffer()));record.status='complete';record.completedSegments=result.state.segments.filter(s=>s.status==='complete').length;}
   catch(e){record.status='blocked';record.error=e.message;}
-  record.elapsedSeconds=(performance.now()-started)/1000;await writeFile(join(folder,'case.json'),JSON.stringify(record,null,2));
+  record.lastRunElapsedSeconds=(performance.now()-started)/1000;record.elapsedSeconds=(previous?.elapsedSeconds??0)+record.lastRunElapsedSeconds;await writeFile(join(folder,'case.json'),JSON.stringify(record,null,2));
   console.log(JSON.stringify({status:record.status,elapsedSeconds:record.elapsedSeconds,segments:record.segments.length,error:record.error}));
   if(record.status!=='complete')process.exitCode=2;
  }

@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'rolldown';
+import {createEvaluationStorage} from '../scripts/omnivoice-eval-store.mjs';
 const dir=await mkdtemp(join(tmpdir(),'omni-lab-'));
 let api={};
 let jobs={},gateway={};
@@ -103,6 +104,18 @@ test('pausing an in-flight segment reuses its attempt identity on resume',async(
   await assert.rejects(jobs.runOmniJob(spec,store,async body=>{attempts.push(body.attempt);controller.abort();return fakeAudio();},undefined,controller.signal),/暂停/u);
   await jobs.runOmniJob(spec,store,async body=>{attempts.push(body.attempt);return fakeAudio();},undefined,new AbortController().signal);
   assert.deepEqual(attempts,[1,1]);
+});
+test('disk evaluation resumes cached WAV parts and the retry budget after reopening storage',async()=>{
+  const folder=join(dir,'persistent-job'),storage=createEvaluationStorage(folder);
+  const spec={text:'Алғашқы хабар.\n\nКелесі хабар.',model:'kazakh',transport:'dedicated',mode:'design',voice:api.NEWS_VOICES[0].voice,settings:{steps:32,guidance:2,denoise:true,speed:1,seed:7},strategy:'semantic',targetSeconds:30,reference:null,anchorDesign:true};
+  const calls=[];
+  await assert.rejects(jobs.runOmniJob(spec,storage,async body=>{calls.push(body.index);if(body.index===1)throw new Error('interrupted');return fakeAudio();},undefined,new AbortController().signal),/interrupted/u);
+  const reopened=createEvaluationStorage(folder),saved=await reopened.get('last-spec');
+  assert.equal(saved.text,spec.text);
+  const id=await api.jobFingerprint(spec),part=await reopened.get(`part:${id}:0`);
+  assert.ok(part instanceof Blob);assert.equal(await api.sha256(await part.arrayBuffer()),await api.sha256(await fakeAudio().arrayBuffer()));
+  const result=await jobs.runOmniJob(saved,reopened,async body=>{calls.push(body.index);assert.equal(body.attempt,2);assert.ok(body.reference.audio instanceof Blob);return fakeAudio();},undefined,new AbortController().signal);
+  assert.deepEqual(calls,[0,1,1]);assert.equal(result.state.status,'complete');
 });
 test('production has no experimental inference until explicitly enabled',async()=>{
   assert.equal(typeof gateway.handleOmniLab,'function');
