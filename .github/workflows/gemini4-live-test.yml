@@ -1,17 +1,98 @@
-name: Gemini Live offline tests
+name: Gemini Live experiment
 on:
   push:
     branches: [experiment/gemini4-live]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: gemini4-live-experiment
+  cancel-in-progress: false
+
 jobs:
   offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test experiments/gemini4-live-session.test.mjs
+          cache: npm
+      - run: npm ci
+      - run: node --test experiments/gemini4-live-*.test.mjs
+      - run: npx tsc -p tsconfig.m3.json --noEmit --pretty false
+      - run: node scripts/gemini4-live-benchmark.mjs prepare
+
+  preview:
+    if: github.repository == 'mahejiang653-maker/kazakh-broadcast-worker' && github.ref == 'refs/heads/experiment/gemini4-live'
+    needs: offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: gemini4-live
+      url: https://kazakh-broadcast-worker-gemini4-live.mahejiang653.workers.dev/#gemini4-live
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+      SITE: https://kazakh-broadcast-worker-gemini4-live.mahejiang653.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Build the experimental Cloudflare environment
+        run: CLOUDFLARE_ENV=gemini4-live npm run build
+      - name: Verify deployment target and publish the experiment
+        env:
+          AUDIO_ENABLED: ${{ vars.GEMINI4_LIVE_AUDIO_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const config = JSON.parse(fs.readFileSync("dist/server/wrangler.json", "utf8"));
+          if (config.name !== "kazakh-broadcast-worker-gemini4-live" || config.vars?.GEMINI4_LIVE_EXPERIMENT !== "true") {
+            throw new Error("Deployment target is not the Gemini Live experiment.");
+          }
+          NODE
+          args=()
+          if [[ "$AUDIO_ENABLED" == true ]]; then args+=(--var GEMINI4_LIVE_AUDIO_ENABLED:true); fi
+          npx wrangler deploy --config dist/server/wrangler.json "${args[@]}"
+      - name: Bind existing credentials when available
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI4_LIVE_ACCESS_TOKEN: ${{ secrets.GEMINI4_LIVE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$GEMINI_API_KEY" ]]; then
+            printf '%s' "$GEMINI_API_KEY" | npx wrangler secret put GEMINI_API_KEY --config dist/server/wrangler.json
+          fi
+          if [[ -n "$GEMINI4_LIVE_ACCESS_TOKEN" ]]; then
+            printf '%s' "$GEMINI4_LIVE_ACCESS_TOKEN" | npx wrangler secret put GEMINI4_LIVE_ACCESS_TOKEN --config dist/server/wrangler.json
+          fi
+      - name: Check the website and anonymous access
+        shell: bash
+        env:
+          GEMINI4_LIVE_ACCESS_TOKEN: ${{ secrets.GEMINI4_LIVE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          work_dir="$(mktemp -d)"
+          curl --silent --show-error --fail --retry 3 --max-time 35 "$SITE/" -o "$work_dir/home.html"
+          curl --silent --show-error --fail --retry 3 --max-time 35 "$SITE/api/gemini4-live/status" -o "$work_dir/status.json"
+          node -e 'const info=require(process.argv[1]); if (info.modelOptions[0].id !== "gemini-4-live" || info.jurisdiction !== "eu") process.exit(1); console.log(JSON.stringify(info));' "$work_dir/status.json"
+          for path in generate baseline; do
+            status="$(curl --silent --show-error --max-time 35 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$SITE/api/gemini4-live/$path")"
+            [[ "$status" == 401 || "$status" == 503 ]]
+          done
+          status="$(curl --silent --show-error --max-time 35 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$SITE/api/gemini-tts-live")"
+          [[ "$status" == 403 ]]
+          if [[ -n "$GEMINI4_LIVE_ACCESS_TOKEN" ]]; then
+            curl --silent --show-error --fail --max-time 35 \
+              -H "Authorization: Bearer $GEMINI4_LIVE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+              -d '{"model":"gemini-4-live","voice":"Charon"}' "$SITE/api/gemini4-live/probe"
+          fi

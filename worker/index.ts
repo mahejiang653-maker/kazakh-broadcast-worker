@@ -2,6 +2,8 @@
 import handler from "vinext/server/app-router-entry";
 import { fishStatus, handleFishTest } from "./fish-test";
 import { independentFishStatus, handleIndependentFishTest } from "./fish-independent-test";
+import { LIVE_PATH } from "../experiments/gemini4-live-protocol.mjs";
+import { guardLiveRequest, liveStatus, type GeminiLiveEnv } from "./gemini4-live";
 export { M3RegionalSession } from "./m3-regional-session";
 
 type M3Namespace = {
@@ -34,7 +36,25 @@ export default {
     if (url.pathname === "/api/fish-independent-test" && request.method === "POST") return withM2IsolationHeaders(await handleIndependentFishTest(request, env));
     if (url.pathname === "/api/fish-s21-status" && request.method === "GET") return withM2IsolationHeaders(fishStatus(env));
     if (url.pathname === "/api/fish-s21-test" && request.method === "POST") return withM2IsolationHeaders(await handleFishTest(request, env));
+    const liveEnv = (env ?? {}) as GeminiLiveEnv;
+    const live = liveEnv.GEMINI4_LIVE_EXPERIMENT === "true";
+    if (url.pathname.startsWith(`${LIVE_PATH}/`)) {
+      if (!live) return withM2IsolationHeaders(new Response("Not found", { status: 404 }));
+      if (url.pathname === `${LIVE_PATH}/status` && request.method === "GET") return withM2IsolationHeaders(liveStatus(liveEnv));
+      if (!["probe", "generate", "baseline"].some(route => url.pathname === `${LIVE_PATH}/${route}`)) {
+        return withM2IsolationHeaders(new Response("Not found", { status: 404 }));
+      }
+      const blocked = guardLiveRequest(request, liveEnv);
+      if (blocked) return withM2IsolationHeaders(blocked);
+      const namespace = (env as { M3_SESSIONS?: M3Namespace }).M3_SESSIONS;
+      if (!namespace) return withM2IsolationHeaders(Response.json({ error: "Live 实验的 EU 区域绑定缺失。", code: "REGIONAL_BINDING_MISSING" }, { status: 503 }));
+      const regional = namespace.jurisdiction("eu");
+      return withM2IsolationHeaders(await regional.get(regional.idFromName("gemini4-live-budget-v1")).fetch(request));
+    }
     const m3Generation = (url.pathname === "/api/gemini-tts" || url.pathname === "/api/gemini-tts-live") && request.method === "POST";
+    if (live && m3Generation) {
+      return withM2IsolationHeaders(Response.json({ error: "实验部署的 M3 对照生成需要访问令牌。", code: "USE_LIVE_BASELINE" }, { status: 403 }));
+    }
     if (m3Generation || (url.pathname === "/api/gemini-status" && request.method === "GET")) {
       const namespace = (env as { M3_SESSIONS?: M3Namespace }).M3_SESSIONS;
       if (!namespace) return withM2IsolationHeaders(Response.json({ error: "M3 服务端部署尚未就绪。", code: "M3_REGIONAL_BINDING_MISSING" }, { status: 503 }));

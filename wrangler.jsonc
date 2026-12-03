@@ -25,5 +25,24 @@
         "M3RegionalSession"
       ]
     }
-  ]
+  ],
+  "env": {
+    "gemini4-live": {
+      "name": "kazakh-broadcast-worker-gemini4-live",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": {
+        "GEMINI4_LIVE_EXPERIMENT": "true",
+        "GEMINI4_LIVE_AUDIO_ENABLED": "false"
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "M3_SESSIONS",
+            "class_name": "M3RegionalSession"
+          }
+        ]
+      }
+    }
+  }
 }
