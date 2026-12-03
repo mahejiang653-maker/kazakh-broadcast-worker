@@ -137,29 +137,30 @@ jobs:
           tar -czf "$RUNNER_TEMP/gemini4-live-bundle.tgz" -C "$output" .
           cat > "$RUNNER_TEMP/gemini4-live-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
-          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
+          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
+          zhGqiCk=
           -----END CERTIFICATE-----
           PEM
           openssl cms -encrypt -binary -aes-256-gcm -outform DER \
