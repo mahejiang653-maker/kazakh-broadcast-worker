@@ -1,0 +1,17 @@
+name: Gemini Live offline tests
+on:
+  push:
+    branches: [experiment/gemini4-live]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test experiments/gemini4-live-session.test.mjs
