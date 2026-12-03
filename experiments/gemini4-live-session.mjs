@@ -9,13 +9,21 @@ export const SESSION_TIMEOUT_MS = 550_000;
 const IDLE_TIMEOUT_MS = 40_000;
 const MAX_FRAME_CHARS = 2_000_000;
 
-function providerDetail(value) {
+function providerDetail(value, apiKey = "") {
   if (typeof value !== "string") return undefined;
-  return value.slice(0, 700)
+  return (apiKey ? value.replaceAll(apiKey, "[redacted]") : value).slice(0, 700)
     .replace(/AIza[0-9A-Za-z_-]{15,}/g, "[redacted]")
     .replace(/(?:https?|wss):[^\s]+/gi, "[URL]")
     .replace(/(?:api[_ -]?key|authorization|access[_ -]?token)\s*[:=]\s*[^\s,;]+/gi, "[redacted]")
     .replace(/[\x00-\x1F\x7F]+/g, " ").trim().slice(0, 320) || undefined;
+}
+
+export function describeLiveTransportError(error, apiKey) {
+  const name = typeof error?.name === "string" && /^[A-Za-z]+Error$/.test(error.name) ? error.name : "Error";
+  const cause = error?.cause;
+  const networkCode = typeof cause?.code === "string" && /^[A-Z0-9_]+$/.test(cause.code) ? cause.code : undefined;
+  const providerReason = providerDetail([error?.message, cause?.message].filter(value => typeof value === "string").join(" | "), apiKey);
+  return { errorName: name, ...(networkCode && { networkCode }), ...(providerReason && { providerReason }) };
 }
 
 export async function connectLive(apiKey, signal, fetchImpl = fetch) {
@@ -25,14 +33,14 @@ export async function connectLive(apiKey, signal, fetchImpl = fetch) {
   try {
     const response = await fetchImpl(LIVE_UPGRADE_URL, {
       headers: { Upgrade: "websocket", "x-goog-api-key": apiKey },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.any(signals),
     });
     if (response.status !== 101 || !("webSocket" in response) || !response.webSocket) {
       let reason;
       if (response.headers?.get("Content-Type")?.includes("application/json")) {
         const error = await response.json().catch(() => null);
-        reason = providerDetail(error?.error?.message);
+        reason = providerDetail(error?.error?.message, apiKey);
       } else {
         await response.body?.cancel().catch(() => {});
       }
@@ -45,7 +53,7 @@ export async function connectLive(apiKey, signal, fetchImpl = fetch) {
     if (error instanceof LiveError) throw error;
     if (signal?.aborted) throw new LiveError("CANCELLED", "WebSocket 连接已取消。");
     if (timer.signal.aborted) throw new LiveError("UPGRADE_TIMEOUT", "连接 Google WebSocket 超时。");
-    throw new LiveError("UPGRADE_FAILED", "无法连接 Google WebSocket。");
+    throw new LiveError("UPGRADE_FAILED", "无法连接 Google WebSocket。", describeLiveTransportError(error, apiKey));
   } finally {
     clearTimeout(timeout);
   }

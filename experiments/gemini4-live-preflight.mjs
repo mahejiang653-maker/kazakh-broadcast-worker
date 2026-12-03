@@ -1,7 +1,7 @@
 // Read-only discovery and optional setup handshake. No text is sent to Live.
 import { once } from "node:events";
 import { WebSocket } from "ws";
-import { collectLive, LIVE_UPGRADE_URL } from "./gemini4-live-session.mjs";
+import { collectLive, describeLiveTransportError, LIVE_UPGRADE_URL } from "./gemini4-live-session.mjs";
 
 const key = process.env.GEMINI_API_KEY?.trim();
 if (!key) {
@@ -13,6 +13,7 @@ const models = [];
 let discovery = { httpStatus: null, matches: [] };
 let setupComplete = null;
 let closeCode = null;
+let websocketError;
 try {
   let pageToken;
   do {
@@ -25,7 +26,13 @@ try {
       redirect: "error",
     });
     discovery.httpStatus = response.status;
-    if (!response.ok) break;
+    if (!response.ok) {
+      const info = await response.json().catch(() => ({}));
+      if (typeof info?.error?.message === "string") {
+        discovery.error = describeLiveTransportError(new Error(info.error.message), key);
+      }
+      break;
+    }
     const body = await response.json();
     models.push(...(body.models ?? []));
     pageToken = body.nextPageToken;
@@ -36,8 +43,8 @@ try {
     inputTokenLimit: model.inputTokenLimit,
     outputTokenLimit: model.outputTokenLimit,
   }));
-} catch {
-  discovery = { ...discovery, networkError: true };
+} catch (error) {
+  discovery = { ...discovery, networkError: true, error: describeLiveTransportError(error, key) };
 }
 
 if (process.argv.includes("--setup")) {
@@ -54,8 +61,9 @@ if (process.argv.includes("--setup")) {
   } catch (error) {
     setupComplete = false;
     closeCode = error?.details?.closeCode ?? null;
+    websocketError = { code: error?.code, ...error?.details, ...describeLiveTransportError(error, key) };
     websocket.terminate();
   }
 }
-console.log(JSON.stringify({ discovery, setupComplete, closeCode, audioAccessVerified: false }, null, 2));
+console.log(JSON.stringify({ discovery, setupComplete, closeCode, websocketError, audioAccessVerified: false }, null, 2));
 if (!discovery.matches.some(model => model.name === "models/gemini-4-live") || setupComplete === false) process.exitCode = 1;

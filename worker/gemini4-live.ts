@@ -5,7 +5,7 @@ import {
   LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS, MODELS,
   VOICES, estimateLiveCost, prepareLiveSegments, scriptLength, setup,
 } from "../experiments/gemini4-live-protocol.mjs";
-import { collectLive, connectLive } from "../experiments/gemini4-live-session.mjs";
+import { collectLive, connectLive, describeLiveTransportError } from "../experiments/gemini4-live-session.mjs";
 
 export type GeminiLiveEnv = {
   GEMINI4_LIVE_EXPERIMENT?: string;
@@ -119,18 +119,22 @@ function safeError(error: unknown) {
 
 async function probeLive(apiKey: string, model: string, voice: string, signal: AbortSignal) {
   const url = new URL(`https://generativelanguage.googleapis.com/v1beta/models/${model}`);
-  const discovered = fetch(url, {
+  const discovered = fetch(url.toString(), {
     headers: { "x-goog-api-key": apiKey },
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-    redirect: "error",
+    redirect: "manual",
   }).then(async response => {
-    const body: { name?: string; supportedGenerationMethods?: string[] } = await response.json().catch(() => ({}));
+    const body: { name?: string; supportedGenerationMethods?: string[]; error?: { message?: string } } =
+      await response.json().catch(() => ({}));
     return {
       httpStatus: response.status,
       listed: response.ok && body.name === `models/${model}`,
       methods: response.ok ? body.supportedGenerationMethods ?? [] : [],
+      ...(body.error?.message && { details: describeLiveTransportError(new Error(body.error.message), apiKey) }),
     };
-  }).catch(() => ({ listed: false, httpStatus: null, methods: [] }));
+  }).catch((error: unknown) => ({
+    listed: false, httpStatus: null, methods: [], details: describeLiveTransportError(error, apiKey),
+  }));
   const connected = connectLive(apiKey, signal)
     .then(socket => collectLive(socket, [], voice, { model, signal, timeoutMs: 16_000 }))
     .then(() => ({ setupComplete: true }))
@@ -203,6 +207,9 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
   if (blocked) return blocked;
   const path = new URL(request.url).pathname;
   const apiKey = env.GEMINI_API_KEY?.trim();
+  if (apiKey && /[^\x21-\x7e]/u.test(apiKey)) {
+    return problem(503, "GEMINI_KEY_FORMAT", "Gemini API Key 包含空白或无效字符。");
+  }
   if (!apiKey) return problem(503, "GEMINI_KEY_MISSING", "此环境未绑定 GEMINI_API_KEY。");
 
   let model: string;

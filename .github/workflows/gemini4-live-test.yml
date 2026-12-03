@@ -97,6 +97,11 @@ jobs:
               -H "Authorization: Bearer $GEMINI4_LIVE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
               -d '{"model":"gemini-4-live","voice":"Charon"}' "$SITE/api/gemini4-live/probe"
           fi
+      - name: Check Gemini access outside the Worker
+        if: env.FREE_BENCHMARK == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node experiments/gemini4-live-preflight.mjs --setup || true
       - name: Run the authorized Free Tier benchmark
         id: benchmark
         if: env.FREE_BENCHMARK == 'true'

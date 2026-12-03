@@ -39,12 +39,26 @@ test("cloud upgrade passes the key in a header and retains the upstream status",
     assert.equal(new URL(url).search, "");
     assert.equal(options.headers.Upgrade, "websocket");
     assert.equal(options.headers["x-goog-api-key"], "unit-test-only");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     return { status: 101, webSocket: socket };
   };
   assert.equal(await connectLive("unit-test-only", undefined, fetcher), socket);
   await assert.rejects(connectLive("unit-test-only", undefined, async () => new Response(null, { status: 403 })),
     { code: "UPGRADE_REJECTED", details: { httpStatus: 403 } });
+});
+
+test("network diagnostics preserve the cause and redact the bound credential", async () => {
+  const key = "test-secret-that-must-never-be-logged";
+  const error = new TypeError("network request failed", {
+    cause: Object.assign(new Error(`invalid header contains ${key}`), { code: "ERR_INVALID_CHAR" }),
+  });
+  await assert.rejects(connectLive(key, undefined, async () => { throw error; }), {
+    code: "UPGRADE_FAILED",
+    details: {
+      errorName: "TypeError", networkCode: "ERR_INVALID_CHAR",
+      providerReason: "network request failed | invalid header contains [redacted]",
+    },
+  });
 });
 
 test("handshake-only probe sends setup and no generation turn", async () => {
