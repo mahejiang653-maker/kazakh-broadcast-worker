@@ -28,7 +28,7 @@ jobs:
     if: github.repository == 'mahejiang653-maker/kazakh-broadcast-worker' && github.ref == 'refs/heads/experiment/gemini4-live'
     needs: offline
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 65
     environment:
       name: gemini4-live
       url: https://kazakh-broadcast-worker-gemini4-live.mahejiang653.workers.dev/#gemini4-live
@@ -37,6 +37,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
       SITE: https://kazakh-broadcast-worker-gemini4-live.mahejiang653.workers.dev
+      FREE_BENCHMARK: ${{ endsWith(github.event.head_commit.message, '[free-live-benchmark]') && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,7 +61,7 @@ jobs:
           }
           NODE
           args=()
-          if [[ "$AUDIO_ENABLED" == true ]]; then args+=(--var GEMINI4_LIVE_AUDIO_ENABLED:true); fi
+          if [[ "$AUDIO_ENABLED" == true || "$FREE_BENCHMARK" == true ]]; then args+=(--var GEMINI4_LIVE_AUDIO_ENABLED:true); fi
           npx wrangler deploy --config dist/server/wrangler.json "${args[@]}"
       - name: Bind existing credentials when available
         env:
@@ -82,8 +83,8 @@ jobs:
         run: |
           set -euo pipefail
           work_dir="$(mktemp -d)"
-          curl --silent --show-error --fail --retry 3 --max-time 35 "$SITE/" -o "$work_dir/home.html"
-          curl --silent --show-error --fail --retry 3 --max-time 35 "$SITE/api/gemini4-live/status" -o "$work_dir/status.json"
+          curl --silent --show-error --fail --retry 8 --retry-all-errors --retry-delay 4 --max-time 20 "$SITE/" -o "$work_dir/home.html"
+          curl --silent --show-error --fail --retry 8 --retry-all-errors --retry-delay 4 --max-time 20 "$SITE/api/gemini4-live/status" -o "$work_dir/status.json"
           node -e 'const info=require(process.argv[1]); if (info.modelOptions[0].id !== "gemini-4-live" || info.jurisdiction !== "eu") process.exit(1); console.log(JSON.stringify(info));' "$work_dir/status.json"
           for path in generate baseline; do
             status="$(curl --silent --show-error --max-time 35 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$SITE/api/gemini4-live/$path")"
@@ -96,3 +97,81 @@ jobs:
               -H "Authorization: Bearer $GEMINI4_LIVE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
               -d '{"model":"gemini-4-live","voice":"Charon"}' "$SITE/api/gemini4-live/probe"
           fi
+      - name: Run the authorized Free Tier benchmark
+        id: benchmark
+        if: env.FREE_BENCHMARK == 'true'
+        env:
+          GEMINI4_LIVE_ACCESS_TOKEN: ${{ secrets.GEMINI4_LIVE_ACCESS_TOKEN }}
+          GEMINI4_LIVE_SITE: ${{ env.SITE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --fail --max-time 20 "$SITE/api/gemini4-live/status")"
+          temporary_token=false
+          cleanup() {
+            if [[ "$temporary_token" == true ]]; then
+              npx wrangler secret delete GEMINI4_LIVE_ACCESS_TOKEN --config dist/server/wrangler.json
+            fi
+          }
+          trap cleanup EXIT
+          if [[ -z "$GEMINI4_LIVE_ACCESS_TOKEN" ]]; then
+            if node -e 'process.exit(JSON.parse(process.argv[1]).accessConfigured ? 0 : 1)' "$status"; then
+              echo "The existing operator token must be provided to the workflow."
+              exit 1
+            fi
+            GEMINI4_LIVE_ACCESS_TOKEN="$(openssl rand -hex 32)"
+            echo "::add-mask::$GEMINI4_LIVE_ACCESS_TOKEN"
+            printf '%s' "$GEMINI4_LIVE_ACCESS_TOKEN" | npx wrangler secret put GEMINI4_LIVE_ACCESS_TOKEN --config dist/server/wrangler.json
+            temporary_token=true
+            export GEMINI4_LIVE_ACCESS_TOKEN
+            for attempt in {1..12}; do
+              status="$(curl --silent --show-error --max-time 15 "$SITE/api/gemini4-live/status")"
+              if node -e 'const s=JSON.parse(process.argv[1]); process.exit(s.accessConfigured && s.configured && s.audioEnabled ? 0 : 1)' "$status"; then break; fi
+              sleep 3
+            done
+          fi
+          output="$RUNNER_TEMP/gemini4-live-benchmark"
+          result=0
+          node scripts/gemini4-live-benchmark.mjs run "$output" || result=$?
+          mkdir -p "$RUNNER_TEMP/gemini4-live-artifact"
+          tar -czf "$RUNNER_TEMP/gemini4-live-bundle.tgz" -C "$output" .
+          cat > "$RUNNER_TEMP/gemini4-live-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEPzCCAqegAwIBAgIUaKcAHOiDVlcMOHLVZdQSzhNeUCQwDQYJKoZIhvcNAQEL
+          BQAwLzEtMCsGA1UEAwwkR2VtaW5pIExpdmUgRnJlZSBUaWVyIHRlc3QgYXJ0aWZh
+          Y3RzMB4XDTI2MTIwMzEyMDkwMFoXDTI3MDEwMjEyMDkwMFowLzEtMCsGA1UEAwwk
+          R2VtaW5pIExpdmUgRnJlZSBUaWVyIHRlc3QgYXJ0aWZhY3RzMIIBojANBgkqhkiG
+          9w0BAQEFAAOCAY8AMIIBigKCAYEAnJMBeV/tsbvqHX04id/hbH/E9Grn5y7oKb3G
+          smG8kZsvUGlXo9PUepHhniO8O7PH595O/9UJ4JnqNBLQ96lSQFPnIF9EU8jSGwDe
+          Lc+6AioJ8D7yagNJbdjxvtruqQajfK5wEFqqZ3Je6VMF1gbVcQeliMLZhP5qXr25
+          wvLLakUZTRNYdPcB2eczG3mFxZAKnfP2p8CJZevkRiwRZTc7T7dO+JwCiTVrVGJt
+          EiYfl/aRHw4vNXPfmg1piEY+l7sRylyOz7vvHjj5pmkl9ZQEIyZ6URJPezNPA5/s
+          9+nfsi9gg6yTGczEaAxkzxAAeAoCXWTFtvvdYPxM2+DhPQMu7owpNtpes0rkGvIW
+          6BX4zVvgpskC/adIfPdlGlHh9xWLNtC4TmWyGRcvbNpCXvH+m0qwbGjN5nFQnFCH
+          miGhpTrehl0ggUszcX+bkiJ2mVeqDr1uw70LOmiao0Ue8JaTVe0eTzTcXUHoK8f5
+          4+GNzdjKu3F7v5Q8XdadHfAf1alPAgMBAAGjUzBRMB0GA1UdDgQWBBTqEP2GKtGr
+          YlSMHjq56WXmHoXwWTAfBgNVHSMEGDAWgBTqEP2GKtGrYlSMHjq56WXmHoXwWTAP
+          BgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAvfagzVpENkXQMit9+
+          SowNrvGwmFuSV20657WJYSyM/X2/e6Yl7s7RLiUTvgIiGAMzg8U2fVFWHfzEpx2m
+          auFRsNHGr72Z478/iQRC7HN45sVWA2MfPJh2ul9eKFjjq9neHtTQyZOM+21aCKEI
+          r90VSOdX3B38xkxJ1XslPXdpxu/i0WlZu5c/LylySMzoALXaWtbDDg/bUAU//vzb
+          P+JANTHQveixMlR+Z9iMu/GBH6x83JVhnBtAAeoCmhG8tRbOVbhLEfbIL3NatogE
+          YjSmHPjOTe7CM/yytOCQwxu9HxIlR2vYBe+5mpEyYbRioGVlvqJH3oE+2+VwJX48
+          R2GyKnfoXCKIdGqkVmqhk7vO3UhevEWf1lnFXl79sfKiDR4C1LUwKV3JeDStCYfv
+          Qyjcm+viUIu5+ce90J1iA19MTG8urGI4EMSyP27zIVniM8PvpPDcaZJP2DllXckf
+          XGx3ZEqnjuWahSjnNQkHMJ2nezvFK9e2BH0ItCPxtGilpsU=
+          -----END CERTIFICATE-----
+          PEM
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+            -in "$RUNNER_TEMP/gemini4-live-bundle.tgz" -out "$RUNNER_TEMP/gemini4-live-artifact/gemini4-live.cms" \
+            "$RUNNER_TEMP/gemini4-live-recipient.pem"
+          echo "prepared=true" >> "$GITHUB_OUTPUT"
+          exit "$result"
+      - name: Retain encrypted benchmark artifacts
+        if: always() && steps.benchmark.outputs.prepared == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini4-live-benchmark
+          path: ${{ runner.temp }}/gemini4-live-artifact/gemini4-live.cms
+          retention-days: 3
+          if-no-files-found: error

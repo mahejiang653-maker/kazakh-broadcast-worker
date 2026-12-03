@@ -83,6 +83,7 @@ if (action === "prepare") {
     throw new Error("Live API setup did not succeed. See recorded probe response.");
   }
 
+  const failed = [];
   for (const [index, job] of jobs.entries()) {
     const target = join(directory, job.label + ".wav");
     const expected = specification[index];
@@ -125,13 +126,18 @@ if (action === "prepare") {
       row.state = "failed";
       row.error = caught instanceof LiveError ? { code: caught.code, message: caught.message, details: caught.details }
         : { code: caught?.name ?? "ERROR", message: "The request did not return a complete sample." };
-      throw new Error(`Sample ${job.label} failed: ${JSON.stringify(row.error)}`);
+      failed.push(job.label);
+      console.error(JSON.stringify({ sample: job.label, error: row.error }));
     } finally {
       row.elapsedMs = Math.round(performance.now() - started);
       await record();
       console.log(JSON.stringify({ sample: job.label, state: row.state, elapsedMs: row.elapsedMs, httpStatus: row.httpStatus }));
     }
+    if (row.state === "failed" && (index < 4 || ["UNAUTHORIZED", "DAILY_LIMIT", "GEMINI_KEY_MISSING"].includes(row.error.code) ||
+        [401, 403, 429].includes(row.error.details?.httpStatus ?? row.httpStatus) ||
+        [401, 403, 429].includes(row.error.details?.googleCode))) break;
   }
+  if (failed.length) process.exitCode = 1;
 } else if (action !== "analyze") {
   throw new Error("Usage: node scripts/gemini4-live-benchmark.mjs prepare|run|analyze [directory]");
 }

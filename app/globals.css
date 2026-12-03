@@ -1113,7 +1113,8 @@ footer a:hover { text-decoration: underline; }
   }
 }
 
-.gemini-live-studio { margin: 28px auto; width: 100%; scroll-margin-top: 20px; }
+.gemini-live-studio { margin: 28px auto; width: min(1180px, calc(100% - 28px)); scroll-margin-top: 20px; }
+.gemini-live-studio .studio-head h2 { flex: 1; min-height: 1.2em; }
 .gemini-live-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));

@@ -69,6 +69,12 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
     };
   }, []);
 
+  useEffect(() => {
+    if (config && window.location.hash === "#gemini4-live") {
+      document.getElementById("gemini4-live")?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, [config]);
+
   if (!config) return null;
   const characters = scriptLength(text);
   const bound = [0, ...cuts, text.length];
@@ -162,25 +168,29 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
       </div>
 
       <div className="gemini-live-grid">
-        <label className="field-block">模型
-          <select value={model} disabled={pending} onChange={event => { setModel(event.target.value); setProbe(null); }}>
+        <div className="field-block">
+          <label htmlFor="gemini4-live-model">模型</label>
+          <select id="gemini4-live-model" value={model} disabled={pending} onChange={event => { setModel(event.target.value); setProbe(null); }}>
             {config.modelOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
-        </label>
-        <label className="field-block">预设音色
-          <select value={voice} disabled={pending} onChange={event => { setVoice(event.target.value); setProbe(null); }}>
+        </div>
+        <div className="field-block">
+          <label htmlFor="gemini4-live-voice">预设音色</label>
+          <select id="gemini4-live-voice" value={voice} disabled={pending} onChange={event => { setVoice(event.target.value); setProbe(null); }}>
             {config.voiceOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
-        </label>
-        <label className="field-block">生成模式
-          <select value={mode} disabled={pending} onChange={event => { setMode(event.target.value as Mode); setError(""); }}>
+        </div>
+        <div className="field-block">
+          <label htmlFor="gemini4-live-mode">生成模式</label>
+          <select id="gemini4-live-mode" value={mode} disabled={pending} onChange={event => { setMode(event.target.value as Mode); setError(""); }}>
             {Object.entries(MODES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-        </label>
-        <label className="field-block">实验版访问令牌
-          <input type="password" autoComplete="off" value={token} disabled={pending}
+        </div>
+        <div className="field-block">
+          <label htmlFor="gemini4-live-token">实验版访问令牌</label>
+          <input id="gemini4-live-token" type="password" autoComplete="off" value={token} disabled={pending}
             onChange={event => { setToken(event.target.value); setProbe(null); }} />
-        </label>
+        </div>
       </div>
 
       <div className="field-block">
