@@ -157,7 +157,7 @@ test("invalid input frames, early interruption and abnormal closure are distinct
   for (const [code, callback] of [
     ["INVALID_MESSAGE", socket => socket.emit(new Blob(["{ truncated"]))],
     ["INTERRUPTED_TURN", socket => socket.emit({ serverContent: { interrupted: true } })],
-    ["PREMATURE_CLOSE", socket => socket.dispatchEvent(new CloseEvent("close", { code: 1006 }))],
+    ["PREMATURE_CLOSE", socket => socket.dispatchEvent(Object.assign(new Event("close"), { code: 1006 }))],
     ["WEBSOCKET_ERROR", socket => socket.dispatchEvent(new Event("error"))],
     ["GO_AWAY", socket => { socket.emit({ goAway: { timeLeft: "10s" } }); sendFinal(socket, "Сәлем."); }],
   ]) {
