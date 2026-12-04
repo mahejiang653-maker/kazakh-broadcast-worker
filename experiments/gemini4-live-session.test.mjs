@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { collectLive, connectLive, LIVE_UPGRADE_URL } from "./gemini4-live-session.mjs";
-import { estimateLiveCost, prepareLiveSegments, setup, wav } from "./gemini4-live-protocol.mjs";
+import { estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, setup, wav } from "./gemini4-live-protocol.mjs";
 import { readLiveStream } from "./gemini4-live-stream.mjs";
 
 class FakeSocket extends EventTarget {
@@ -30,6 +30,15 @@ test("current model, Kazakh language and fixed voice in first setup frame", () =
   assert.deepEqual(message.setup.outputAudioTranscription, {});
   assert.throws(() => setup("Charon", "gemini-4-live-translate"), { code: "INVALID_MODEL" });
   assert.throws(() => setup("voice_not_enabled"), { code: "INVALID_VOICE" });
+});
+
+test("transcript comparison tolerates case and punctuation and flags word changes", () => {
+  const reference = "Сәлем, тораптастар! Іле өңірі.";
+  assert.equal(liveTranscriptStatus(reference, "сәлем тораптастар, іле өңірі"), "matches");
+  assert.equal(liveTranscriptStatus(reference, "Тораптастар, Іле өңірі."), "differs");
+  assert.equal(liveTranscriptStatus(reference, "Сәлем, тораптастар! Іле өңірі. Сәлем!"), "differs");
+  assert.equal(liveTranscriptStatus(reference, "Сәлем, тораптастар! Өңірі Іле."), "differs");
+  assert.equal(liveTranscriptStatus(reference, "…"), "unavailable");
 });
 
 test("cloud upgrade passes the key in a header and retains the upstream status", async () => {

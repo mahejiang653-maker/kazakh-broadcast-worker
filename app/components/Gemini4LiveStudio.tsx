@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  LIVE_PATH, LiveError, estimateLiveCost, prepareLiveSegments, scriptLength,
+  LIVE_PATH, LiveError, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength,
 } from "../../experiments/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../../experiments/gemini4-live-stream.mjs";
 
@@ -20,9 +20,11 @@ type AudioResult = {
   url: string;
   segments: string[];
   metadata: Awaited<ReturnType<typeof readLiveStream>>["metadata"];
+  transcriptChecks: ReturnType<typeof liveTranscriptStatus>[];
 };
 type Mode = "whole" | "auto" | "manual";
 const MODES: Record<Mode, string> = { whole: "整篇生成", auto: "自动分段 · 同一会话", manual: "手动分段 · 同一会话" };
+const TRANSCRIPT_STATUS = { matches: "转录文字一致", differs: "转录有差异", unavailable: "缺少转录" };
 
 function detailText(details?: Details) {
   return [
@@ -147,8 +149,11 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
       });
       const url = URL.createObjectURL(new Blob([audio], { type: "audio/wav" }));
       resultUrl.current = url;
-      setResult({ url, metadata, segments });
-      setPhase("WAV 音频已完成");
+      const transcriptChecks = segments.map((part, index) => liveTranscriptStatus(part, metadata.transcripts[index] ?? ""));
+      setResult({ url, metadata, segments, transcriptChecks });
+      setPhase(transcriptChecks.every(status => status === "matches")
+        ? "WAV 音频已完成 · 转录文字与原稿一致"
+        : "WAV 音频已完成 · 请核对原文与转录");
     } catch (caught) {
       if (abort.signal.aborted) setPhase("已取消");
       else {
@@ -249,7 +254,7 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
         </div>
         {result.segments.map((part, index) => (
           <details key={index} open={index === 0} className="gemini-live-segments">
-            <summary>第 {index + 1} 段 · 原文与音频转录</summary>
+            <summary>第 {index + 1} 段 · {TRANSCRIPT_STATUS[result.transcriptChecks[index]]}</summary>
             <div className="gemini-live-grid">
               <label className="field-block">原文<textarea lang="kk" readOnly value={part} /></label>
               <label className="field-block">Google 音频转录<textarea lang="kk" readOnly value={result.metadata.transcripts[index] || "Google 未返回该段的转录。"} /></label>

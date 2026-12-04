@@ -61,6 +61,13 @@ export function scriptLength(text) {
   return Array.from(text).length;
 }
 
+export function liveTranscriptStatus(original, recognized) {
+  const words = text => text.normalize("NFC").toLocaleLowerCase("kk").match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+  const transcript = words(recognized);
+  if (!transcript) return "unavailable";
+  return words(original) === transcript ? "matches" : "differs";
+}
+
 export function turn(text) {
   if (typeof text !== "string" || !text.trim() || scriptLength(text) > MAX_SCRIPT_CHARACTERS) {
     throw new LiveError("INVALID_TEXT", `请输入 1–${MAX_SCRIPT_CHARACTERS} 字符的播音稿。`);
