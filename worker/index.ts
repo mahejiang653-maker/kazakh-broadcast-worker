@@ -2,6 +2,8 @@
 import handler from "vinext/server/app-router-entry";
 import { fishStatus, handleFishTest } from "./fish-test";
 import { independentFishStatus, handleIndependentFishTest } from "./fish-independent-test";
+import { LIVE_PATH } from "../app/lib/gemini4-live-protocol.mjs";
+import { guardLiveRequest, liveStatus, type GeminiLiveEnv } from "./gemini4-live";
 export { M3RegionalSession } from "./m3-regional-session";
 
 type M3Namespace = {
@@ -34,6 +36,21 @@ export default {
     if (url.pathname === "/api/fish-independent-test" && request.method === "POST") return withM2IsolationHeaders(await handleIndependentFishTest(request, env));
     if (url.pathname === "/api/fish-s21-status" && request.method === "GET") return withM2IsolationHeaders(fishStatus(env));
     if (url.pathname === "/api/fish-s21-test" && request.method === "POST") return withM2IsolationHeaders(await handleFishTest(request, env));
+    if (url.pathname.startsWith(LIVE_PATH + "/")) {
+      const liveEnv = (env ?? {}) as GeminiLiveEnv;
+      if (url.pathname === LIVE_PATH + "/status" && request.method === "GET") {
+        return withM2IsolationHeaders(liveStatus(liveEnv));
+      }
+      if (url.pathname !== LIVE_PATH + "/probe" && url.pathname !== LIVE_PATH + "/generate") {
+        return withM2IsolationHeaders(new Response("Not found", { status: 404 }));
+      }
+      const blocked = guardLiveRequest(request, liveEnv);
+      if (blocked) return withM2IsolationHeaders(blocked);
+      const namespace = (env as { M3_SESSIONS?: M3Namespace }).M3_SESSIONS;
+      if (!namespace) return withM2IsolationHeaders(Response.json({ error: "Gemini 4 Live 的 EU 区域绑定缺失。", code: "REGIONAL_BINDING_MISSING" }, { status: 503 }));
+      const regional = namespace.jurisdiction("eu");
+      return withM2IsolationHeaders(await regional.get(regional.idFromName("gemini4-live-budget-v1")).fetch(request));
+    }
     const m3Generation = (url.pathname === "/api/gemini-tts" || url.pathname === "/api/gemini-tts-live") && request.method === "POST";
     if (m3Generation || (url.pathname === "/api/gemini-status" && request.method === "GET")) {
       const namespace = (env as { M3_SESSIONS?: M3Namespace }).M3_SESSIONS;
