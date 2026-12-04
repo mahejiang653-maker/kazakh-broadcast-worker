@@ -176,6 +176,13 @@ if (action === "analyze" || action === "run") {
     "USD estimates use Standard paid rates for comparison. Verify any actual billing in the Google project.",
   ] };
   await writeFile(join(directory, "analysis.json"), JSON.stringify(analyzed, null, 2));
+  for (const row of rows) {
+    const { thirds, ...metrics } = row;
+    console.log(JSON.stringify({ ...metrics, thirds: thirds.map(part => ({
+      voicedFrames: part.voicedFrames, f0Median: part.f0Median, rmsDb: part.rmsDb,
+      relativeToFirst: part.relativeToFirst,
+    })) }));
+  }
   console.log(JSON.stringify({ study, analyzedSamples: rows.length }));
 }
 
