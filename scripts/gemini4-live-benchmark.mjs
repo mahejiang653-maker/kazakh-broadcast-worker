@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { build } from "rolldown";
 import { LIVE_PATH, LiveError, prepareLiveSegments, scriptLength } from "../experiments/gemini4-live-protocol.mjs";
@@ -109,7 +110,18 @@ if (action === "prepare") {
     await record();
     const started = performance.now();
     try {
-      const response = await doFetch(job.baseline ? "baseline" : "generate", { text: job.text, mode: job.mode, voice, model }, 590_000);
+      const route = job.baseline ? "baseline" : "generate";
+      const payload = { text: job.text, mode: job.mode, voice, model };
+      let response = await doFetch(route, payload, 590_000);
+      for (let retry = 0; retry < 5 && response.status === 503; retry += 1) {
+        const problem = await response.clone().json().catch(() => null);
+        if (problem?.code !== "AUTH_UNCONFIGURED") break;
+        // An unbound token is rejected before reserving quota or opening the synthesis session.
+        await response.body?.cancel();
+        console.log(JSON.stringify({ sample: job.label, state: "waiting-for-access-binding" }));
+        await delay(5_000);
+        response = await doFetch(route, payload, 590_000);
+      }
       row.httpStatus = response.status;
       let audio;
       if (job.baseline) {
