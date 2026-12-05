@@ -37,7 +37,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
       SITE: https://kazakh-broadcast-worker-gemini4-live.mahejiang653.workers.dev
-      FREE_BENCHMARK: ${{ (endsWith(github.event.head_commit.message, '[free-live-benchmark]') || endsWith(github.event.head_commit.message, '[free-live-repair]') || endsWith(github.event.head_commit.message, '[free-live-full-length]') || endsWith(github.event.head_commit.message, '[free-live-cadence]')) && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
+      FREE_BENCHMARK: ${{ (endsWith(github.event.head_commit.message, '[free-live-benchmark]') || endsWith(github.event.head_commit.message, '[free-live-repair]') || endsWith(github.event.head_commit.message, '[free-live-full-length]') || endsWith(github.event.head_commit.message, '[free-live-cadence]') || endsWith(github.event.head_commit.message, '[free-live-voices]')) && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -108,7 +108,7 @@ jobs:
         env:
           GEMINI4_LIVE_ACCESS_TOKEN: ${{ secrets.GEMINI4_LIVE_ACCESS_TOKEN }}
           GEMINI4_LIVE_SITE: ${{ env.SITE }}
-          BENCHMARK_PROFILE: ${{ endsWith(github.event.head_commit.message, '[free-live-repair]') && 'short-turns' || endsWith(github.event.head_commit.message, '[free-live-full-length]') && 'full-length-session' || endsWith(github.event.head_commit.message, '[free-live-cadence]') && 'cadence-samples' || 'full' }}
+          BENCHMARK_PROFILE: ${{ endsWith(github.event.head_commit.message, '[free-live-repair]') && 'short-turns' || endsWith(github.event.head_commit.message, '[free-live-full-length]') && 'full-length-session' || endsWith(github.event.head_commit.message, '[free-live-cadence]') && 'cadence-samples' || endsWith(github.event.head_commit.message, '[free-live-voices]') && 'voice-comparison' || 'full' }}
         shell: bash
         run: |
           set -euo pipefail

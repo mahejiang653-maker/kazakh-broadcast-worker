@@ -45,6 +45,9 @@ const profiles = {
   "full-length-session": standardJobs.filter(job => job.label === "C-live-session"),
   "cadence-samples": standardJobs.filter(job => ["500", "1500"].includes(job.label))
     .map(job => job.label === "1500" ? { ...job, mode: "auto" } : job),
+  "voice-comparison": ["Algieba", "Schedar"].map(voice => ({
+    label: `1500-${voice.toLowerCase()}`, text: excerpt(1500), mode: "auto", voice,
+  })),
 };
 if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown benchmark profile.");
 const jobs = profiles[profile];
@@ -52,7 +55,7 @@ const sha256 = value => createHash("sha256").update(value).digest("hex");
 const specification = jobs.map(job => ({
   label: job.label, scriptSha256: sha256(job.text), characters: scriptLength(job.text),
   segments: prepareLiveSegments(job.text, job.mode).map(scriptLength),
-  model: job.baseline ? "gemini-3.8-flash-tts" : model, voice,
+  model: job.baseline ? "gemini-3.8-flash-tts" : model, voice: job.voice ?? voice,
   ...(job.baseline && { m3DiagnosticMode: "legacy-default", playbackSpeed: 1 }),
 }));
 await mkdir(directory, { recursive: true });
@@ -113,7 +116,7 @@ if (action === "prepare") {
     const started = performance.now();
     try {
       const route = job.baseline ? "baseline" : "generate";
-      const payload = { text: job.text, mode: job.mode, voice, model };
+      const payload = { text: job.text, mode: job.mode, voice: expected.voice, model };
       let response = await doFetch(route, payload, 590_000);
       for (let retry = 0; retry < 5 && response.status === 503; retry += 1) {
         const problem = await response.clone().json().catch(() => null);
@@ -137,6 +140,9 @@ if (action === "prepare") {
         row.upstreamCalls = Number(response.headers.get("X-M3-TTS-Requests")) || null;
       } else {
         const result = await readLiveStream(response);
+        if (result.metadata.voice !== expected.voice || result.metadata.model !== expected.model) {
+          throw new LiveError("MISMATCHED_AUDIO_CONFIG", "The returned model or voice differs from the benchmark specification.");
+        }
         audio = result.audio;
         row.live = result.metadata;
         row.upstreamCalls = 1;
