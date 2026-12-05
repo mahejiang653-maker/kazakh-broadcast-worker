@@ -12,6 +12,7 @@ export const SAMPLE_RATE = 24_000;
 export const PCM_BYTES_PER_SECOND = SAMPLE_RATE * 2;
 export const MAX_SCRIPT_CHARACTERS = 5_000;
 export const MAX_SEGMENTS = 8;
+export const AUTO_SEGMENT_CHARACTERS = 900;
 export const MAX_AUDIO_SECONDS = 540;
 export const MAX_PCM_BYTES = MAX_AUDIO_SECONDS * PCM_BYTES_PER_SECOND;
 
@@ -58,10 +59,19 @@ export function scriptLength(text) {
 }
 
 export function liveTranscriptStatus(original, recognized) {
-  const words = text => text.normalize("NFC").toLocaleLowerCase("kk").match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+  const words = text => text.normalize("NFC").toLocaleLowerCase("kk").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   const transcript = words(recognized);
-  if (!transcript) return "unavailable";
-  return words(original) === transcript ? "matches" : "differs";
+  if (!transcript.length) return "unavailable";
+  const reference = words(original);
+  if (reference.join(" ") === transcript.join(" ")) return "matches";
+
+  const referenceLetters = reference.join("");
+  const transcriptLetters = transcript.join("");
+  if (referenceLetters === transcriptLetters) return "segmentation";
+  if (referenceLetters.startsWith(transcriptLetters) || transcriptLetters.length <= referenceLetters.length * 0.75) {
+    return "short";
+  }
+  return "differs";
 }
 
 export function turn(text) {
@@ -84,23 +94,31 @@ export function prepareLiveSegments(text, mode, manual = []) {
   }
   if (mode !== "auto") throw new LiveError("INVALID_MODE", "请选择整篇、自动分段或手动分段。");
 
-  // Split at paragraph, sentence or word boundaries. The delimiter stays in
-  // the original text so that joining the turns always recovers the manuscript.
+  // Prefer shorter complete paragraphs or sentences. Reserve space for the
+  // remaining turns and preserve every character, including the separators.
   const segments = [];
   let remainder = text;
-  while (scriptLength(remainder) > 1_500 && segments.length < MAX_SEGMENTS - 1) {
-    const window = Array.from(remainder).slice(0, 1_500).join("");
+  let characters = Array.from(remainder);
+  while (characters.length > AUTO_SEGMENT_CHARACTERS && segments.length < MAX_SEGMENTS - 1) {
+    const remainingSlots = MAX_SEGMENTS - segments.length - 1;
+    const preferredTurns = Math.ceil(characters.length / AUTO_SEGMENT_CHARACTERS);
+    const balancedLength = Math.floor(characters.length / preferredTurns);
+    const minimum = Math.max(450, balancedLength - 120, characters.length - remainingSlots * AUTO_SEGMENT_CHARACTERS);
+    const minimumOffset = characters.slice(0, minimum).join("").length;
+    const window = characters.slice(0, Math.min(AUTO_SEGMENT_CHARACTERS, characters.length - 200)).join("");
     let boundary = 0;
     for (const pattern of [/(?:\r?\n)[\t ]*(?:\r?\n)+/gu, /[.!?…][»”")\]]*\s+/gu, /\s+/gu]) {
       const candidate = [...window.matchAll(pattern)].at(-1);
-      if (candidate && candidate.index >= 600) {
-        boundary = candidate.index + candidate[0].length;
+      const offset = candidate ? candidate.index + candidate[0].length : 0;
+      if (offset >= minimumOffset && window.slice(0, offset).trim() && remainder.slice(offset).trim()) {
+        boundary = offset;
         break;
       }
     }
-    if (!boundary || !remainder.slice(boundary).trim()) break;
+    if (!boundary) break;
     segments.push(remainder.slice(0, boundary));
     remainder = remainder.slice(boundary);
+    characters = Array.from(remainder);
   }
   return [...segments, remainder];
 }

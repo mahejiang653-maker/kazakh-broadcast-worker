@@ -14,7 +14,18 @@ type Result = {
   source: string[];
   metadata: Awaited<ReturnType<typeof readLiveStream>>["metadata"];
 };
-const TRANSCRIPT_LABELS = { matches: "转录文字一致", differs: "转录有差异", unavailable: "缺少转录" };
+const TRANSCRIPT_LABELS = {
+  matches: "转录文字一致",
+  segmentation: "仅分词差异",
+  short: "转录偏短 · 核听本段",
+  differs: "转录内容有差异 · 核听本段",
+  unavailable: "缺少转录",
+};
+
+function playbackTime(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  return minutes + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+}
 
 function errorText(error: unknown) {
   if (error instanceof LiveError) {
@@ -35,6 +46,7 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
   const [result, setResult] = useState<Result | null>(null);
   const request = useRef<AbortController | null>(null);
   const resultUrl = useRef<string | null>(null);
+  const player = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,6 +131,12 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
     }
   }
 
+  function playFrom(seconds: number) {
+    if (!player.current) return;
+    player.current.currentTime = seconds;
+    void player.current.play().catch(() => setError("无法开始试听，请使用播放器或下载 WAV。"));
+  }
+
   const connectionText = status === null ? "正在检查服务配置…" :
     status === "unavailable" ? "无法读取 Gemini 4 Live 服务配置，请刷新页面。" :
     !status.configured ? "Worker 尚未读取到 GEMINI_API_KEY。" :
@@ -174,14 +192,16 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
           <p>{result.metadata.durationSeconds.toFixed(1)} 秒音频 · 耗时 {(result.metadata.elapsedMs / 1000).toFixed(1)} 秒 · 标准付费价折算 US$ {result.metadata.cost.usd.toFixed(3)}</p>
           {sourceText !== result.source.join("") && <p>当前播放的是上一次稿件。</p>}
           <div className="audio-ready">
-            <audio controls aria-label="Gemini 4 Live 音频" src={result.url} preload="metadata" />
+            <audio ref={player} controls aria-label="Gemini 4 Live 音频" src={result.url} preload="metadata" />
             <a className="download-link" href={result.url} download="qazaq-radio-m3-gemini4-live.wav">下载 WAV</a>
           </div>
           {result.source.map((part, index) => {
             const transcript = result.metadata.transcripts[index] ?? "";
+            const start = result.metadata.segmentSeconds.slice(0, index).reduce((sum, seconds) => sum + seconds, 0);
             return (
               <details key={index} className="gemini-live-segments">
-                <summary>第 {index + 1} 段 · {TRANSCRIPT_LABELS[liveTranscriptStatus(part, transcript)]}</summary>
+                <summary>第 {index + 1} 段 · {playbackTime(start)} · {TRANSCRIPT_LABELS[liveTranscriptStatus(part, transcript)]}</summary>
+                <button type="button" className="text-action" onClick={() => playFrom(start)}>从本段开始试听</button>
                 <div className="gemini-live-grid">
                   <label className="field-block">提交的原文<textarea lang="kk" value={part} readOnly /></label>
                   <label className="field-block">Google 音频转录<textarea lang="kk" value={transcript || "Google 未返回此段的转录。"} readOnly /></label>

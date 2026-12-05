@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { collectLive, connectLive, LIVE_UPGRADE_URL } from "../app/lib/gemini4-live-session.mjs";
-import { estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
+import { AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../app/lib/gemini4-live-stream.mjs";
 
 class FakeSocket extends EventTarget {
@@ -32,9 +32,13 @@ test("current model, Kazakh language and fixed voice in first setup frame", () =
   assert.throws(() => setup("voice_not_enabled"), { code: "INVALID_VOICE" });
 });
 
-test("transcript comparison tolerates case and punctuation and flags word changes", () => {
+test("transcript comparison separates tokenization from text mismatches and missing output", () => {
   const reference = "Сәлем, тораптастар! Іле өңірі.";
   assert.equal(liveTranscriptStatus(reference, "сәлем тораптастар, іле өңірі"), "matches");
+  assert.equal(liveTranscriptStatus(reference, "Сәлем, торап тастар! Іле өңірі."), "segmentation");
+  assert.equal(liveTranscriptStatus(reference, "Сәлем, торап-тастар! Іле өңірі."), "segmentation");
+  assert.equal(liveTranscriptStatus(reference, "Сәлем, тораптастар!"), "short");
+  assert.equal(liveTranscriptStatus(reference, "Сәлем, тораптастар! Деле өңірі."), "differs");
   assert.equal(liveTranscriptStatus(reference, "Тораптастар, Іле өңірі."), "differs");
   assert.equal(liveTranscriptStatus(reference, "Сәлем, тораптастар! Іле өңірі. Сәлем!"), "differs");
   assert.equal(liveTranscriptStatus(reference, "Сәлем, тораптастар! Өңірі Іле."), "differs");
@@ -120,6 +124,8 @@ test("near-5000 character delivery preserves every turn, audio block and transcr
   assert.ok(text.length >= 4800 && text.length <= 5000);
   const segments = prepareLiveSegments(text, "auto");
   assert.ok(segments.length > 1);
+  assert.ok(segments.length <= MAX_SEGMENTS);
+  assert.ok(segments.every(part => part.trim() && scriptLength(part) <= AUTO_SEGMENT_CHARACTERS));
   assert.equal(segments.join(""), text);
   assert.deepEqual(prepareLiveSegments(text, "manual", segments), segments);
   assert.throws(() => prepareLiveSegments(text, "manual", [...segments].reverse()), { code: "INVALID_SEGMENTS" });
@@ -252,6 +258,10 @@ test("browser stream rejects missing, repeated, reordered and truncated WAV chun
   assert.deepEqual(Buffer.from(valid.audio), audio);
   for (const packets of [[tail, head, done], [head, head, tail, done], [head, done]]) {
     await assert.rejects(readLiveStream(response(...packets)), { code: "STREAM_INTEGRITY" });
+  }
+  for (const invalid of [[-1], [0.03], ["0.001"]]) {
+    await assert.rejects(readLiveStream(response(head, tail, { ...done, segmentSeconds: invalid })),
+      { code: "STREAM_INTEGRITY" });
   }
   await assert.rejects(readLiveStream(response(head, tail)), { code: "STREAM_INCOMPLETE" });
 });

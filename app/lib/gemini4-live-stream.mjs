@@ -51,9 +51,14 @@ export async function readLiveStream(response, onEvent = () => {}) {
       if (event.bytes !== bytes || bytes <= 44 ||
           !Array.isArray(event.transcripts) || !event.transcripts.every(value => typeof value === "string") ||
           !Array.isArray(event.segmentSeconds) || event.segmentSeconds.length !== event.transcripts.length ||
+          !event.segmentSeconds.length || !event.segmentSeconds.every(value => Number.isFinite(value) && value > 0) ||
           !Number.isFinite(event.durationSeconds) || !Number.isFinite(event.elapsedMs) ||
           !Number.isFinite(event.cost?.usd)) {
         throw new LiveError("STREAM_INTEGRITY", "最终音频长度或转录信息与接收结果不一致。");
+      }
+      const segmentDuration = event.segmentSeconds.reduce((sum, seconds) => sum + seconds, 0);
+      if (Math.abs(segmentDuration - event.durationSeconds) > 1 / SAMPLE_RATE) {
+        throw new LiveError("STREAM_INTEGRITY", "各段音频时长与整篇时长不一致。");
       }
       metadata = event;
     }

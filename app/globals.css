@@ -1135,4 +1135,5 @@ footer a:hover { text-decoration: underline; }
 .gemini-live-status p { margin: 8px 0; }
 .gemini-live-status [role="alert"] { color: var(--danger, #992d36); }
 .gemini-live-segments { margin: 12px 0; }
+.gemini-live-segments > .text-action { min-height: 40px; padding: 6px 12px; font-size: 13px; }
 .gemini-live-segments textarea { min-height: 128px; resize: vertical; }
