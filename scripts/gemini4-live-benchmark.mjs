@@ -43,6 +43,8 @@ const profiles = {
   full: standardJobs,
   "short-turns": standardJobs.filter(job => ["1500", "3000"].includes(job.label)).map(job => ({ ...job, mode: "auto" })),
   "full-length-session": standardJobs.filter(job => job.label === "C-live-session"),
+  "cadence-samples": standardJobs.filter(job => ["500", "1500"].includes(job.label))
+    .map(job => job.label === "1500" ? { ...job, mode: "auto" } : job),
 };
 if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown benchmark profile.");
 const jobs = profiles[profile];
