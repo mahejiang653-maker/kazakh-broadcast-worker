@@ -28,7 +28,7 @@ function excerpt(size) {
   throw new Error(`No word-aligned ${size}-character excerpt.`);
 }
 
-const jobs = [
+const standardJobs = [
   { label: "short", text: "Сәлем тораптастар, баршаңызға қайырлы таң. Бүгін Іле өңіріндегі жаңалықтарға назар аударайық.", mode: "whole" },
   { label: "500", text: excerpt(500), mode: "whole" },
   { label: "1500", text: excerpt(1500), mode: "whole" },
@@ -37,6 +37,11 @@ const jobs = [
   { label: "C-live-session", text: manuscript, mode: "auto" },
   { label: "A-m3-flash-b", text: manuscript, mode: "whole", baseline: true },
 ];
+const profile = process.argv[4] ?? "full";
+if (!["full", "short-turns"].includes(profile)) throw new Error("Unknown benchmark profile.");
+const jobs = profile === "short-turns"
+  ? standardJobs.filter(job => ["1500", "3000"].includes(job.label)).map(job => ({ ...job, mode: "auto" }))
+  : standardJobs;
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const specification = jobs.map(job => ({
   label: job.label, scriptSha256: sha256(job.text), characters: scriptLength(job.text),

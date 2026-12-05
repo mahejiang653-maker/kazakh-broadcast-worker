@@ -37,7 +37,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
       SITE: https://kazakh-broadcast-worker-gemini4-live.mahejiang653.workers.dev
-      FREE_BENCHMARK: ${{ endsWith(github.event.head_commit.message, '[free-live-benchmark]') && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
+      FREE_BENCHMARK: ${{ (endsWith(github.event.head_commit.message, '[free-live-benchmark]') || endsWith(github.event.head_commit.message, '[free-live-repair]')) && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -108,6 +108,7 @@ jobs:
         env:
           GEMINI4_LIVE_ACCESS_TOKEN: ${{ secrets.GEMINI4_LIVE_ACCESS_TOKEN }}
           GEMINI4_LIVE_SITE: ${{ env.SITE }}
+          BENCHMARK_PROFILE: ${{ endsWith(github.event.head_commit.message, '[free-live-repair]') && 'short-turns' || 'full' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -137,34 +138,34 @@ jobs:
           fi
           output="$RUNNER_TEMP/gemini4-live-benchmark"
           result=0
-          node scripts/gemini4-live-benchmark.mjs run "$output" || result=$?
+          node scripts/gemini4-live-benchmark.mjs run "$output" "$BENCHMARK_PROFILE" || result=$?
           mkdir -p "$RUNNER_TEMP/gemini4-live-artifact"
           tar -czf "$RUNNER_TEMP/gemini4-live-bundle.tgz" -C "$output" .
           cat > "$RUNNER_TEMP/gemini4-live-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
-          MIIEPzCCAqegAwIBAgIUIEtnODkDShuv91Yj5G0rJgzW+IowDQYJKoZIhvcNAQEL
-          BQAwLzEtMCsGA1UEAwwkR2VtaW5pIExpdmUgRGVjIDIwMjYgc2FtcGxlIHRyYW5z
-          ZmVyMB4XDTI2MTIwNDA4NTk1MVoXDTI2MTIxMTA4NTk1MVowLzEtMCsGA1UEAwwk
-          R2VtaW5pIExpdmUgRGVjIDIwMjYgc2FtcGxlIHRyYW5zZmVyMIIBojANBgkqhkiG
-          9w0BAQEFAAOCAY8AMIIBigKCAYEAvcGB+3+KWtWeUqEOYyS7Pgi7z6cmNmEHs7yX
-          1xSQ+ztSDH1ZSVbzrNm12uQ+p+IQKI2PqnMTvpJxX84hhiCGGMN5RGHuXe2nLF5r
-          VDErckrccUvrmYU5AJYZa4APnKokfX9P2tMyWh8XJ/eFOa1HtJ6UfKSNQ+gdthbR
-          geUy7DYCSJXsk0zNm0tulzf6EoIzLa5IKeCnulMT/RRPadqgmJ5l36Wlik+M7teR
-          PXd+jbVGfqXq74bTyNlS6X1oDpTSzbnnRdALRjj4reeTUec7dbk1Xf0yOll2X3iZ
-          EznwlFzAKubHttq9p9MrD9fbpO531iTC8QGug2+oDhzsx7Fk0SRkprpspOJQM4CE
-          maotSF6DaEkay4x2hlGnXffXxPXoa81EsA5N3riBFHWSFj4yxHj0CfDDaTLcKZuI
-          on4cDzQ3KzTX1YNc89xHnRyswXP/aO/FsU2jgpGDoYFg6h31B2lpOohTfgsZzvh/
-          qkMRqhM9rYjn2/k5KlRdue0MqJpdAgMBAAGjUzBRMB0GA1UdDgQWBBQmBBfY+9+9
-          XINOXNWZFgSsIBGYJjAfBgNVHSMEGDAWgBQmBBfY+9+9XINOXNWZFgSsIBGYJjAP
-          BgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQB5xFNuSWdctCUTXeOj
-          MlkxDP2pBIsxcdIDlfbzOD1sMONy4bVBgNHrWd6Li5Td5MNwlQEwDpNZ/xAWZ+0v
-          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
+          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
+          TAZhKygPMQvm7vuGRVX68zmp1vEU/uqXE/GGRiI=
           -----END CERTIFICATE-----
           PEM
           openssl cms -encrypt -binary -aes-256-gcm -outform DER \
