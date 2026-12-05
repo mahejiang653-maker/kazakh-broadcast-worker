@@ -38,10 +38,13 @@ const standardJobs = [
   { label: "A-m3-flash-b", text: manuscript, mode: "whole", baseline: true },
 ];
 const profile = process.argv[4] ?? "full";
-if (!["full", "short-turns"].includes(profile)) throw new Error("Unknown benchmark profile.");
-const jobs = profile === "short-turns"
-  ? standardJobs.filter(job => ["1500", "3000"].includes(job.label)).map(job => ({ ...job, mode: "auto" }))
-  : standardJobs;
+const profiles = {
+  full: standardJobs,
+  "short-turns": standardJobs.filter(job => ["1500", "3000"].includes(job.label)).map(job => ({ ...job, mode: "auto" })),
+  "full-length-session": standardJobs.filter(job => job.label === "C-live-session"),
+};
+if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown benchmark profile.");
+const jobs = profiles[profile];
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const specification = jobs.map(job => ({
   label: job.label, scriptSha256: sha256(job.text), characters: scriptLength(job.text),
