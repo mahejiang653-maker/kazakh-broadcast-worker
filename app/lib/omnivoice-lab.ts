@@ -5,6 +5,7 @@ export const SLOT_KEYS = ['gender','age','pitch','pace','timbre','quality'] as c
 export type VoiceDesign = Record<typeof SLOT_KEYS[number], string>;
 export type OmniModel = 'legacy' | 'base' | 'kazakh';
 export type OmniTransport = 'shared' | 'dedicated';
+export type OmniSharedStatus = {ready:true;code:'ready'}|{ready:false;code:'space-paused'|'space-starting'|'space-runtime-error'|'space-unreachable'|'space-revision-changed';message:string};
 export type OmniBoundary = 'sentence' | 'paragraph' | 'end';
 export type OmniChunk = {text:string;start:number;end:number;boundary:OmniBoundary};
 export type OmniSettings = {steps:number;guidance:number;denoise:boolean;speed:number;seed:number|null};
@@ -12,7 +13,7 @@ export type OmniReference = {hash:string;text:string;audio:Blob;authorized:boole
 export type OmniJobSpec = {
   text:string;model:OmniModel;transport:OmniTransport;mode:'design'|'clone';voice:VoiceDesign;
   settings:OmniSettings;strategy:'whole'|'semantic';targetSeconds:number;reference:OmniReference|null;
-  anchorDesign:boolean;
+  anchorDesign:boolean;plannerVersion?:2;
 };
 
 export function parseVoice(value: string | VoiceDesign): VoiceDesign {
@@ -25,21 +26,37 @@ export function parseVoice(value: string | VoiceDesign): VoiceDesign {
   });
   return out;
 }
-export const buildInstruct=(voice:VoiceDesign)=>SLOT_KEYS.map(k=>parseVoice(voice)[k]).join(', ');
+export function buildInstruct(voice:VoiceDesign){const checked=parseVoice(voice);return SLOT_KEYS.map(k=>checked[k]).join(', ');}
 export const NEWS_VOICES=lock.presets.map(p=>({...p,voice:parseVoice(p.instruct)}));
 
 const CUES=/^(?:Бірінші|Екінші|Үшінші|Төртінші|Бесінші|Алтыншы|Жетінші|Сегізінші|Тоғызыншы|Оныншы|Он бірінші|Он екінші|Он үшінші)[.:]$/iu;
 // Preserve source offsets and whitespace. Boundaries are punctuation/paragraphs,
 // never UTF-16 or character-budget slices of a word/name/date.
-export function planOmniText(text:string,options:{strategy:'whole'|'semantic';targetSeconds:number}):OmniChunk[]{
+export function estimateOmniSeconds(text:string){
+  const words=text.trim().split(/\s+/u);
+  // Use both word and character measures: a long Kazakh compound must not
+  // count as a single short beat. This is a planning estimate, not a duration override.
+  return Math.max(text.trim().length/15.5,words.filter(Boolean).length/2.25);
+}
+type PlanOptions={strategy:'whole'|'semantic';targetSeconds:number;plannerVersion?:2;anchorFirst?:boolean};
+export function planOmniJob(spec:OmniJobSpec){
+  return planOmniText(spec.text,{strategy:spec.strategy,targetSeconds:spec.targetSeconds,plannerVersion:spec.plannerVersion,anchorFirst:spec.mode==='design'&&spec.anchorDesign});
+}
+export function planOmniText(text:string,options:PlanOptions):OmniChunk[]{
   if(!text.trim())throw new Error('请先输入哈萨克语文本。');
   if(text.length>15000)throw new Error('稿件不能超过 15,000 字符。');
   if(options.strategy==='whole')return [{text,start:0,end:text.length,boundary:'end'}];
+  if(!Number.isFinite(options.targetSeconds))throw new Error('无效的分段目标长度。');
   const target=Math.max(20,Math.min(45,options.targetSeconds))*2.25;
   const units:OmniChunk[]=[];let start=0;
   const boundary=(end:number,kind:OmniBoundary)=>{if(end>start){units.push({text:text.slice(start,end),start,end,boundary:kind});start=end;}};
   for(let i=0;i<text.length;i++){
-    if(text[i]==='\n'&&/^\n\s*\n/u.test(text.slice(i))){const n=text.slice(i).match(/^\n\s*\n/u)![0].length;boundary(i+n,'paragraph');i+=n-1;continue;}
+    if(text[i]==='\n'&&/^\n\s*\n/u.test(text.slice(i))){
+      const n=text.slice(i).match(/^\n\s*\n/u)![0].length;
+      const content=text.slice(start,i).trim();
+      if(options.plannerVersion!==2||(content&&!CUES.test(content)))boundary(i+n,'paragraph');
+      i+=n-1;continue;
+    }
     if(!/[.!?…]/u.test(text[i]))continue;
     if(text[i]==='.'&&/\d/u.test(text[i-1]??'')&&/\d/u.test(text[i+1]??''))continue;
     const prefix=text.slice(start,i+1).trim();
@@ -53,6 +70,8 @@ export function planOmniText(text:string,options:{strategy:'whole'|'semantic';ta
     i=end+whitespace.length-1;
   }
   boundary(text.length,'end');
+  if(options.plannerVersion===2)return groupOmniUnits(text,units,options);
+  // V1 stays unchanged for tasks already saved in a browser or evaluation ledger.
   const chunks:OmniChunk[]=[];
   const empty=():OmniChunk=>({text:'',start:0,end:0,boundary:'sentence'});
   let current=empty(),words=0,sentences=0;
@@ -71,6 +90,42 @@ export function planOmniText(text:string,options:{strategy:'whole'|'semantic';ta
   return chunks;
 }
 
+function groupOmniUnits(text:string,units:OmniChunk[],options:PlanOptions):OmniChunk[]{
+  const target=Math.max(20,Math.min(45,options.targetSeconds));
+  const limit=target*.92; // Headroom for pauses and variation in speaking rate.
+  const maxSentences=target<=20?3:target<=30?4:6;
+  const result:OmniChunk[]=[];
+  const span=(a:OmniChunk,b:OmniChunk):OmniChunk=>({start:a.start,end:b.end,text:text.slice(a.start,b.end),boundary:b.boundary});
+  let group:OmniChunk[]=[];
+  for(const unit of units){
+    if(unit.text.length>1600)throw new Error('自然语义单元过长，请在完整句子或语义边界补充标点；不会截断单词。');
+    group.push(unit);
+    if(unit.boundary!=='paragraph'&&unit!==units[units.length-1])continue;
+    // Minimize the number of blocks first, then prefer balanced lengths over
+    // adding a short orphan sentence at the end of each news item.
+    const cost=new Array<number>(group.length+1).fill(Infinity),endAt=new Array<number>(group.length);
+    cost[group.length]=0;
+    for(let i=group.length-1;i>=0;i--){
+      const cap=result.length===0&&i===0&&options.anchorFirst?Math.min(limit,23):limit;
+      for(let j=i;j<Math.min(group.length,i+maxSentences);j++){
+        const block=span(group[i],group[j]),duration=estimateOmniSeconds(block.text);
+        if(j>i&&(block.text.length>1600||duration>cap))break;
+        const score=10000+(cap-Math.min(cap,duration))**2+cost[j+1];
+        if(score<cost[i]){cost[i]=score;endAt[i]=j+1;}
+      }
+    }
+    for(let i=0;i<group.length;i=endAt[i])result.push(span(group[i],group[endAt[i]-1]));
+    group=[];
+  }
+  if(options.anchorFirst&&result.length>1&&estimateOmniSeconds(result[0].text)<4){
+    const first=span(result[0],result[1]);
+    if(first.text.length<=1600&&estimateOmniSeconds(first.text)<=26)result.splice(0,2,first);
+  }
+  if(result.length>128)throw new Error('完整语义块超过 128 个，请将稿件按新闻条目分成两个任务。');
+  if(result.length)result[result.length-1].boundary='end';
+  return result;
+}
+
 export async function sha256(value:string|ArrayBuffer){
   const data=typeof value==='string'?new TextEncoder().encode(value):value;
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -78,7 +133,7 @@ export async function sha256(value:string|ArrayBuffer){
 export async function jobFingerprint(spec:OmniJobSpec){
   return sha256(JSON.stringify({version:lock.version,model:spec.model,revision:lock.models[spec.model].revision,tokenizer:lock.tokenizer.revision,
     text:spec.text,voice:buildInstruct(spec.voice),settings:spec.settings,mode:spec.mode,transport:spec.transport,
-    strategy:spec.strategy,targetSeconds:spec.targetSeconds,anchorDesign:spec.anchorDesign,
+    strategy:spec.strategy,targetSeconds:spec.targetSeconds,anchorDesign:spec.anchorDesign,...(spec.plannerVersion?{plannerVersion:spec.plannerVersion}:{}),
     reference:spec.reference?{hash:spec.reference.hash,text:spec.reference.text,authorized:spec.reference.authorized}:null}));
 }
 

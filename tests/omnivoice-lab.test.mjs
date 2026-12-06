@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {existsSync} from 'node:fs';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -53,12 +53,27 @@ test('overlong semantic units reject rather than truncate a name or long word',(
   assert.equal(typeof api.planOmniText,'function');
   assert.throws(()=>api.planOmniText('Ә'.repeat(1700),{strategy:'semantic',targetSeconds:20}),/ұз|长|单元/u);
 });
+test('20, 30 and 45 second policies create different intact plans for the actual long benchmark',async()=>{
+  const text=await readFile('tests/fixtures/omnivoice-kazakh-4900.txt','utf8');
+  const plans=[20,30,45].map(targetSeconds=>api.planOmniText(text,{strategy:'semantic',targetSeconds,plannerVersion:2}));
+  assert.equal(new Set(plans.map(plan=>plan.map(c=>c.end).join(','))).size,3);
+  assert.ok(plans[0].length>plans[1].length&&plans[1].length>plans[2].length);
+  for(const plan of plans){
+    assert.equal(plan.map(c=>c.text).join(''),text);
+    assert.ok(plan.every(c=>c.text.trim()&&c.text===text.slice(c.start,c.end)));
+    assert.ok(plan.every(c=>!/(?:ш[оo]нжы|көктоғай)$/iu.test(c.text.trim())));
+  }
+  const withCue='\n\nБірінші.\n\nШин-жиаң өңіріндегі хабарды бірге тыңдайық.\n\nКелесі хабар.';
+  const plan=api.planOmniText(withCue,{strategy:'semantic',targetSeconds:20,plannerVersion:2});
+  assert.equal(plan.map(c=>c.text).join(''),withCue);
+  assert.match(plan[0].text,/Бірінші\.\n\nШин-жиаң/u);
+});
 test('job identity includes every voice, reference, model revision and seed condition',async()=>{
   assert.equal(typeof api.jobFingerprint,'function');
   const spec={text:'Сәлем.',model:'kazakh',transport:'dedicated',mode:'design',voice:api.NEWS_VOICES[0].voice,settings:{steps:32,guidance:2,denoise:true,speed:1,seed:7},strategy:'semantic',targetSeconds:30,reference:null};
   const first=await api.jobFingerprint(spec);
   assert.equal(first,await api.jobFingerprint(structuredClone(spec)));
-  for(const delta of [{model:'base'},{reference:{hash:'other',text:'Reference'}},{settings:{...spec.settings,seed:8}},{voice:api.NEWS_VOICES[4].voice},{targetSeconds:45}]){
+  for(const delta of [{model:'base'},{reference:{hash:'other',text:'Reference'}},{settings:{...spec.settings,seed:8}},{voice:api.NEWS_VOICES[4].voice},{targetSeconds:45},{plannerVersion:2}]){
     assert.notEqual(first,await api.jobFingerprint({...spec,...delta}));
   }
 });
@@ -96,6 +111,31 @@ test('failed segments have a finite retry budget across repeated resumes',async(
   const synth=async()=>{calls++;throw new Error('fail');};
   for(let i=0;i<4;i++)await assert.rejects(jobs.runOmniJob(spec,store,synth,undefined,new AbortController().signal));
   assert.equal(calls,2);
+});
+test('a confirmed pre-inference outage keeps cached segments and does not consume the next attempt',async()=>{
+  const spec={text:'Алғашқы хабар осында берілді.\n\nКелесі хабар туралы мәлімет келді.',model:'kazakh',transport:'shared',mode:'design',voice:api.NEWS_VOICES[0].voice,settings:{steps:32,guidance:2,denoise:true,speed:1,seed:null},strategy:'semantic',targetSeconds:30,reference:null,anchorDesign:false};
+  const values=new Map(),store={get:async k=>values.get(k),put:async(k,v)=>{values.set(k,structuredClone(v));}};
+  const calls=[];let ready=false;
+  const synth=async body=>{calls.push([body.index,body.attempt]);if(body.index===1&&!ready)throw jobs.omniResponseError({error:'推理尚未开始',code:'space-runtime-error'},503);return fakeAudio();};
+  const signal=new AbortController().signal;
+  for(let i=0;i<3;i++)await assert.rejects(jobs.runOmniJob(spec,store,synth,undefined,signal),/推理尚未开始/u);
+  const id=await api.jobFingerprint(spec),state=await store.get(`job:${id}`);
+  assert.equal(state.status,'waiting');assert.equal(state.segments[0].status,'complete');assert.equal(state.segments[1].attempts,0);
+  ready=true;const result=await jobs.runOmniJob(spec,store,synth,undefined,signal);
+  assert.equal(result.state.status,'complete');assert.deepEqual(calls,[[0,1],[1,1],[1,1],[1,1],[1,1]]);
+});
+test('single-segment retry does not submit untouched segments and failed replacement preserves a good WAV',async()=>{
+  const spec={text:'Алғашқы хабар.\n\nКелесі толық хабар.\n\nСоңғы толық хабар.',model:'base',transport:'dedicated',mode:'design',voice:api.NEWS_VOICES[0].voice,settings:{steps:32,guidance:2,denoise:true,speed:1,seed:null},strategy:'semantic',targetSeconds:30,reference:null,anchorDesign:false};
+  const cache=new Map(),store={get:async k=>cache.get(k),put:async(k,v)=>{cache.set(k,structuredClone(v));}};
+  const calls=[],signal=new AbortController().signal;
+  await assert.rejects(jobs.runOmniJob(spec,store,async b=>{calls.push(b.index);if(b.index===1)throw new Error('segment one failed');return fakeAudio();},undefined,signal),/segment one failed/u);
+  const result=await jobs.runOmniJob(spec,store,async b=>{calls.push(b.index);return fakeAudio();},undefined,signal,1);
+  assert.deepEqual(calls,[0,1,1]);assert.equal(result.audio,null);assert.equal(result.state.segments[2].attempts,0);
+  const first=await store.get(`part:${result.state.id}:0`);
+  await assert.rejects(jobs.runOmniJob(spec,store,async b=>{assert.equal(b.index,0);throw new Error('replacement unavailable');},undefined,signal,0),/replacement unavailable/u);
+  const restored=await jobs.readOmniJobState(spec,store);
+  assert.equal(restored.segments[0].status,'complete');assert.equal(restored.segments[0].attempts,2);
+  const preserved=await store.get(`part:${restored.id}:0`);assert.equal(await api.sha256(await preserved.arrayBuffer()),await api.sha256(await first.arrayBuffer()));
 });
 test('pausing an in-flight segment reuses its attempt identity on resume',async()=>{
   const spec={text:'Бұл қысқа хабар.',model:'kazakh',transport:'dedicated',mode:'design',voice:api.NEWS_VOICES[0].voice,settings:{steps:32,guidance:2,denoise:true,speed:1,seed:7},strategy:'semantic',targetSeconds:30,reference:null,anchorDesign:false};
@@ -170,4 +210,20 @@ test('the Worker rejects redirects without requiring the fetch_redirect_error co
   });
   await assert.rejects(gateway.callGradio('https://demo.test','_design_fn',[],new AbortController().signal),/重定向/u);
   assert.equal(calls,1);
+});
+test('a Space startup failure is reported before any reference upload or synthesis call',async t=>{
+  const calls=[];t.mock.method(globalThis,'fetch',async url=>{
+    calls.push(String(url));
+    if(!String(url).startsWith('https://huggingface.co/api/spaces/'))throw new Error('unexpected synthesis request');
+    return Response.json({sha:'9bc7cac5898b50c46bae0ec3382be075539fc868',runtime:{stage:'RUNTIME_ERROR',errorMessage:'internal diagnostics'}});
+  });
+  const env={OMNIVOICE_KAZAKH_LAB_ENABLED:'true'},url='https://example.test/api/omnivoice-lab';
+  const status=await gateway.handleOmniLab(new Request(url+'?model=kazakh'),env);
+  assert.equal(status.status,200);
+  const info=await status.json();assert.equal(info.sharedStatus.code,'space-runtime-error');
+  assert.doesNotMatch(JSON.stringify(info),/internal diagnostics/u);
+  const body={model:'kazakh',text:'Сәлем.',transport:'shared',mode:'design',voice:api.NEWS_VOICES[0].voice,settings:{steps:32,guidance:2,denoise:true,speed:1,seed:null},usage:'noncommercial-research'};
+  const response=await gateway.handleOmniLab(new Request(url,{method:'POST',body:JSON.stringify(body)}),env);
+  assert.equal(response.status,503);assert.equal((await response.json()).code,'space-runtime-error');
+  assert.equal(calls.length,1,'GET and preflight reuse the same short-lived status');
 });

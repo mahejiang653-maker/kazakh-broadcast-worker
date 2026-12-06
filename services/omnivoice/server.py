@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI,Request
 from fastapi.responses import JSONResponse,Response
-from .core import BusyError,LOCK,VoiceEngine
+from .core import BusyError,LOCK,ModelAccessError,VoiceEngine
 
 app=FastAPI(title='Qazaq OmniVoice inference',docs_url=None,redoc_url=None)
 engine=VoiceEngine(Path(os.getenv('OMNIVOICE_STATE_DIR','/tmp/omnivoice-state')),noncommercial=os.getenv('OMNIVOICE_NONCOMMERCIAL_CONFIRMED')=='true')
@@ -38,7 +38,9 @@ async def synthesize(request:Request):
         result=await asyncio.to_thread(engine.synthesize,body)
         return Response(result.audio,media_type='audio/wav',headers={'Cache-Control':'no-store','X-Omni-Revision':result.metrics['modelRevision'],'X-Omni-Elapsed':str(round(result.metrics['elapsedSeconds'],3)),'X-Omni-Cache':str(result.metrics['cacheHit']).lower()})
     except BusyError:
-        return JSONResponse({'error':'GPU 正在处理其他段落，请稍后局部重试。'},status_code=429,headers={'Retry-After':'5'})
+        return JSONResponse({'error':'GPU 正在处理其他段落，请稍后继续。','code':'gpu-busy'},status_code=429,headers={'Retry-After':'5'})
+    except ModelAccessError as error:
+        return JSONResponse({'error':str(error),'code':'model-access-unavailable'},status_code=503)
     except PermissionError as error:return JSONResponse({'error':str(error)},status_code=403)
     except (ValueError,KeyError,TypeError) as error:return JSONResponse({'error':str(error)[:250]},status_code=400)
     except Exception as error:

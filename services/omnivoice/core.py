@@ -25,6 +25,7 @@ SLOTS=('gender','age','pitch','pace','timbre','quality')
 EXTRA_TAGS={'very slow','slow','moderate','fast','very fast','dark','bright','slightly-breathy','clear','breathy'}
 
 class BusyError(RuntimeError):pass
+class ModelAccessError(RuntimeError):pass
 
 def voice_instruct(voice,model):
     if not isinstance(voice,dict) or set(voice)!=set(SLOTS):raise ValueError('Exactly six voice slots are required.')
@@ -102,6 +103,7 @@ class VoiceEngine:
         import importlib.metadata as metadata
         import torch
         from huggingface_hub import snapshot_download
+        from huggingface_hub.errors import RepositoryNotFoundError, RevisionNotFoundError
         from omnivoice import OmniVoice
 
         direct=json.loads(metadata.distribution('omnivoice').read_text('direct_url.json') or '{}')
@@ -116,7 +118,10 @@ class VoiceEngine:
         if precision=='bf16' and (not cuda or not torch.cuda.is_bf16_supported()):raise RuntimeError('This hardware does not support BF16.')
         dtype={'fp16':torch.float16,'bf16':torch.bfloat16,'fp32':torch.float32}[precision] if cuda else torch.float32
         model_config=LOCK['models'][key]
-        source=Path(snapshot_download(model_config['id'],revision=model_config['revision'],allow_patterns=['config.json','model*.safetensors','*.safetensors.index.json','tokenizer*.json','chat_template.jinja','*.model']))
+        try:
+            source=Path(snapshot_download(model_config['id'],revision=model_config['revision'],allow_patterns=['config.json','model*.safetensors','*.safetensors.index.json','tokenizer*.json','chat_template.jinja','*.model']))
+        except (RepositoryNotFoundError,RevisionNotFoundError) as error:
+            raise ModelAccessError('无法读取指定模型权重或修订版本。请核对模型访问权限与固定 revision。') from error
         tokenizer=Path(snapshot_download(LOCK['tokenizer']['repo'],revision=LOCK['tokenizer']['revision'],allow_patterns=['*.json','*.safetensors','*.safetensors.index.json','*.model']))
         bundle=self.root/'bundles'/model_config['revision'];bundle.mkdir(parents=True,exist_ok=True)
         for item in source.iterdir():
@@ -140,12 +145,18 @@ class VoiceEngine:
         if not isinstance(settings.get('guidance'),(int,float)) or not 1<=settings['guidance']<=4:raise ValueError('Invalid guidance.')
         if not isinstance(settings.get('speed'),(int,float)) or not .7<=settings['speed']<=1.2:raise ValueError('Invalid speed.')
         if type(settings.get('denoise')) is not bool:raise ValueError('Invalid denoise.')
-        seed=effective_seed(settings.get('seed'),body.get('index',0),body.get('attempt',1))
+        index,attempt=body.get('index',0),body.get('attempt',1)
+        seed=effective_seed(settings.get('seed'),index,attempt)
+        job_id=body.get('jobId')
+        if job_id is not None and (not isinstance(job_id,str) or len(job_id)!=64 or any(c not in '0123456789abcdef' for c in job_id)):
+            raise ValueError('Invalid job ID.')
         if body.get('revision') not in (None,LOCK['models'][model_key]['revision']):raise ValueError('Model revision mismatch.')
         mode=body.get('mode')
         if mode not in ('design','clone'):raise ValueError('Invalid voice mode.')
         reference=_read_reference(body.get('reference')) if mode=='clone' else None
-        condition={'model':model_key,'revision':LOCK['models'][model_key]['revision'],'tokenizer':LOCK['tokenizer']['revision'],'upstream':LOCK['upstream']['revision'],'text':text,'instruct':instruct,'settings':settings,'seed':seed,'mode':mode,'reference':(_digest(reference[0]),reference[1]) if reference else None,'precision':os.getenv('OMNIVOICE_PRECISION','fp16')}
+        # An explicit retry must draw fresh audio even without a fixed seed.
+        # Replaying the same job/segment/attempt after a disconnect is idempotent.
+        condition={'model':model_key,'revision':LOCK['models'][model_key]['revision'],'tokenizer':LOCK['tokenizer']['revision'],'upstream':LOCK['upstream']['revision'],'text':text,'instruct':instruct,'settings':settings,'seed':seed,'job':job_id,'index':index,'attempt':attempt,'mode':mode,'reference':(_digest(reference[0]),reference[1]) if reference else None,'precision':os.getenv('OMNIVOICE_PRECISION','fp16')}
         identity=_digest(json.dumps(condition,sort_keys=True,ensure_ascii=False).encode())
         audio_path=self.root/f'output-{identity}.wav';metrics_path=self.root/f'output-{identity}.json'
         if not self.lock.acquire(blocking=False):raise BusyError('GPU is busy; retry this segment later.')
@@ -165,7 +176,7 @@ class VoiceEngine:
             if model_key!='kazakh':kwargs['speed']=min(1.2,max(.7,settings['speed']*dict(zip(LOCK['slots']['pace'],[.75,.9,1,1.1,1.2]))[body['voice']['pace']]))
             if reference:
                 raw,ref_text,ref_hash=reference
-                prompt_key=_digest((LOCK['models'][model_key]['revision']+ref_hash+ref_text).encode())
+                prompt_key=_digest((LOCK['models'][model_key]['revision']+LOCK['tokenizer']['revision']+LOCK['upstream']['revision']+ref_hash+ref_text).encode())
                 prompt_path=self.root/f'prompt-{prompt_key}.pt'
                 if prompt_key in self.prompts:prompt=self.prompts.pop(prompt_key)
                 elif prompt_path.exists():

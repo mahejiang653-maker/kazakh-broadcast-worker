@@ -69,6 +69,17 @@ class CoreTests(unittest.TestCase):
             bad={**self.body(),'reference':{**reference(),'authorized':False}}
             with self.assertRaises(ValueError):engine.synthesize(bad)
             self.assertEqual(loads,[])
+    def test_unseeded_local_retry_infers_once_then_is_idempotent(self):
+        model=Model()
+        with tempfile.TemporaryDirectory() as folder:
+            engine=core.VoiceEngine(Path(folder),lambda _:model,noncommercial=True)
+            body=self.body()
+            self.assertFalse(engine.synthesize(body).metrics['cacheHit'])
+            retry={**body,'attempt':2}
+            self.assertFalse(engine.synthesize(retry).metrics['cacheHit'])
+            self.assertTrue(engine.synthesize(retry).metrics['cacheHit'])
+            self.assertEqual(len(model.calls),2)
+            self.assertEqual(model.prompts,1)
     def test_parallel_generation_cannot_load_a_second_model_on_the_gpu(self):
         self.required('VoiceEngine')
         with tempfile.TemporaryDirectory() as folder:

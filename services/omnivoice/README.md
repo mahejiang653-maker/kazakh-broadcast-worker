@@ -94,10 +94,17 @@ The browser stores each completed WAV and a condition fingerprint in IndexedDB.
 Reloading the same job resumes its completed chunks. Changing the model,
 revision, voice slots, reference/transcript, seed, speed or chunk strategy makes
 a different job. It never silently truncates the 4,800–5,000-character script.
+The restore button also reads the saved segment ledger without starting a GPU
+request. A complete job can be assembled again while its service is offline.
 
 Semantic planning uses full punctuation/paragraph boundaries, protects initials,
 decimal/date periods and ordinal news labels, and keeps the exact source spans.
-Targets 20/30/45 seconds guide grouping; a sentence is never cut to hit a budget.
+The v2 planner uses both words and characters to estimate duration; sizes
+20/30/45 use distinct budgets. It balances blocks within a news paragraph
+instead of leaving a short trailing sentence when a more even split fits.
+These are estimates, not forced durations; a sentence is never cut to meet a budget.
+Pre-upgrade jobs keep their original plan/fingerprint. Starting a v2 plan keeps
+the original parts in local storage and uses a different fingerprint.
 A unit over 1,600 characters requires manual semantic punctuation rather than a
 word/name cut. Whole-request mode is explicitly labeled as internally chunked:
 OmniVoice itself uses fixed first-chunk/reference conditioning for long inputs.
@@ -109,6 +116,16 @@ reference mode reuses the identical audio and transcript across all chunks.
 Each segment has at most two attempts. Failed/missing pieces prevent final
 download; completed pieces remain stored. Local silence/clipping/duration checks
 are guards, **not** ASR verification of omissions/repetitions or speaker identity.
+An explicit single-segment retry submits only the selected piece. If a replacement
+fails, the prior valid WAV is kept. Dedicated retries are keyed by task, segment
+and attempt even without a seed; the same interrupted attempt can replay cached
+audio, while attempt two actually invokes inference.
+
+`GET /api/omnivoice-lab?model=kazakh` reports public Space readiness without
+uploading data or invoking synthesis. Paused, startup error, changed revision,
+unreachable metadata, refused queue submission, and dedicated GPU/weight
+preflight conditions do not spend a segment's attempt if inference never started.
+Opaque failures after dispatch still count. No model is automatically substituted.
 
 WAV joining retains voiced samples. It adds only missing sentence/paragraph
 silence, uses 2 ms boundary tapers, limits per-piece level adjustment to 1.5 dB,
@@ -136,6 +153,25 @@ Clone comparisons require `--reference FILE --transcript FILE` plus an explicit
 `--reference-kind synthetic` or `--reference-kind authorized`. Use the same
 reference bytes and accurate transcript for both models. Missing audio, resource
 limits and public API errors remain failed rows, never synthetic benchmarks.
+Rerun the same `--out` folder and settings to resume. Set `--planner-version 1`
+only to reproduce the old plan. `--independent-design` disables the synthetic
+anchor for a design control. `--steps` changes the inference budget. For the
+dedicated comparison, set `OMNIVOICE_SERVICE_URL` and `OMNIVOICE_SERVICE_TOKEN`
+through the existing environment, then use `--transport dedicated --seed 1398`.
+The CLI does not provision infrastructure or accept a model's access conditions.
+
+Optional independent ASR audit (offline, evaluation only): install `vosk==0.3.45`,
+obtain `vosk-model-small-kz-0.42` from <https://alphacephei.com/vosk/models> and
+ensure FFmpeg is available. Then run:
+
+```sh
+python scripts/omnivoice-audit-asr.py --asr-model-dir /path/to/vosk-model-small-kz-0.42 \
+  --case outputs/omni-semantic20 --out outputs/omni-asr.json
+```
+
+The audit scores only saved complete segments and, if present, the complete WAV.
+Recognition errors from Xinjiang spellings and limited ASR coverage require
+listening review. WER is not a speaker, pronunciation or naturalness score.
 Public Space version checking cannot attest the exact loaded weights, dependency
 versions, GPU peak memory, or cost. Those fields remain unavailable until a
 controlled backend provides measurements. The inspection/runtime report records

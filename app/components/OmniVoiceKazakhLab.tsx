@@ -1,8 +1,8 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {audioSummary,buildInstruct,decodeWav,encodeWav,NEWS_VOICES,OMNI_LOCK,parseVoice,planOmniText,sha256,SLOT_KEYS} from '../lib/omnivoice-lab';
-import type {OmniJobSpec,OmniReference,VoiceDesign} from '../lib/omnivoice-lab';
-import {browserJobStorage,runOmniJob,synthesizeOmniSegment} from '../lib/omnivoice-job';
+import {audioSummary,buildInstruct,encodeWav,estimateOmniSeconds,NEWS_VOICES,OMNI_LOCK,parseVoice,planOmniJob,sha256,SLOT_KEYS} from '../lib/omnivoice-lab';
+import type {OmniJobSpec,OmniReference,OmniSharedStatus,VoiceDesign} from '../lib/omnivoice-lab';
+import {browserJobStorage,OmniServiceWaitError,readOmniJobState,runOmniJob,synthesizeOmniSegment} from '../lib/omnivoice-job';
 import type {OmniJobState} from '../lib/omnivoice-job';
 import styles from './OmniVoiceKazakhLab.module.css';
 
@@ -10,7 +10,9 @@ const DEFAULT='Сәлем тораптастар. Бүгін шин-жиаң м�
 const TITLES={gender:'性别',age:'年龄感',pitch:'音高',pace:'语速',timbre:'音色',quality:'声音质量'};
 const LABELS:Record<string,string>={male:'男性',female:'女性',teenager:'青少年','young adult':'青年','middle-aged':'中年',elderly:'老年',child:'儿童','very low pitch':'极低','low pitch':'低','moderate pitch':'中等','high pitch':'高','very high pitch':'极高','very slow':'很慢',slow:'慢',moderate:'正常 / 自然',fast:'快','very fast':'很快',dark:'深沉',bright:'明亮',clear:'清晰','slightly-breathy':'轻微气声',breathy:'明显气声'};
 type SavedVoice={id:string;name:string;voice:VoiceDesign;reference:OmniReference|null;mode:'design'|'clone'};
-type Availability={enabled:boolean;dedicated:boolean;version?:string};
+type Availability={enabled:boolean;dedicated:boolean;version?:string;sharedStatus?:OmniSharedStatus};
+const JOB_LABELS={running:'正在生成',complete:'已完成',paused:'已暂停',waiting:'等待推理服务',failed:'等待检查 / 局部重试'};
+const PART_LABELS={pending:'待生成',generating:'正在生成',complete:'已保存',failed:'生成失败'};
 
 export default function OmniVoiceKazakhLab({sourceText,onBack}:{sourceText?:string;onBack?:()=>void}){
   const [text,setText]=useState(sourceText??DEFAULT),[voice,setVoice]=useState<VoiceDesign>(NEWS_VOICES[0].voice);
@@ -19,19 +21,41 @@ export default function OmniVoiceKazakhLab({sourceText,onBack}:{sourceText?:stri
   const [seconds,setSeconds]=useState(30),[anchor,setAnchor]=useState(true),[steps,setSteps]=useState(32),[guidance,setGuidance]=useState(2),[speed,setSpeed]=useState(1),[denoise,setDenoise]=useState(true),[seed,setSeed]=useState('');
   const [reference,setReference]=useState<OmniReference|null>(null),[refText,setRefText]=useState(''),[authorized,setAuthorized]=useState(false),[refUrl,setRefUrl]=useState(''),[refInfo,setRefInfo]=useState('');
   const [usage,setUsage]=useState(false),[availability,setAvailability]=useState<Availability|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
+  const [plannerVersion,setPlannerVersion]=useState<2|undefined>(2);
+  const [serviceProbe,setServiceProbe]=useState<{model:OmniJobSpec['model'];status:OmniSharedStatus}|null>(null),[probeCount,setProbeCount]=useState(0);
   const [busy,setBusy]=useState(false),[state,setState]=useState<OmniJobState|null>(null),[output,setOutput]=useState<Blob|null>(null),[outputUrl,setOutputUrl]=useState('');
   const [saved,setSaved]=useState<{id:string;name:string}[]>([]),[savedId,setSavedId]=useState(''),[name,setName]=useState('我的新闻男主播');
   const [lastSpec,setLastSpec]=useState<OmniJobSpec|null>(null);
   const controller=useRef<AbortController|null>(null);
   useEffect(()=>{let alive=true;fetch('/api/omnivoice-lab',{cache:'no-store'}).then(r=>r.json()).then(p=>{if(alive)setAvailability(p);}).catch(()=>{if(alive)setAvailability({enabled:false,dedicated:false});});return()=>{alive=false;controller.current?.abort();};},[]);
+  useEffect(()=>{
+    if(!availability?.enabled||transport!=='shared')return;
+    const probe=new AbortController();
+    setServiceProbe(null);
+    fetch(`/api/omnivoice-lab?model=${model}`,{cache:'no-store',signal:probe.signal})
+      .then(async r=>{const data:Availability=await r.json();if(!r.ok||!data.sharedStatus)throw new Error('status unavailable');return data.sharedStatus;})
+      .then(status=>{if(!probe.signal.aborted)setServiceProbe({model,status});})
+      .catch(()=>{if(!probe.signal.aborted)setServiceProbe({model,status:{ready:false,code:'space-unreachable',message:'暂时无法核对公共演示状态。'}});});
+    return()=>probe.abort();
+  },[availability?.enabled,model,transport,probeCount]);
   useEffect(()=>{if(sourceText!==undefined&&!controller.current)setText(sourceText);},[sourceText]);
   useEffect(()=>{try{const list=JSON.parse(localStorage.getItem('omnivoice-lab-profiles-v1')??'[]');if(Array.isArray(list))setSaved(list.filter(p=>p&&typeof p.id==='string'&&typeof p.name==='string').slice(0,20));}catch{/* Optional local list. */}},[]);
   useEffect(()=>{browserJobStorage.get<OmniJobSpec>('last-spec').then(p=>{if(p)setLastSpec(p);}).catch(()=>{});},[]);
   useEffect(()=>{if(!reference){setRefUrl('');return;}const u=URL.createObjectURL(reference.audio);setRefUrl(u);return()=>URL.revokeObjectURL(u);},[reference]);
   useEffect(()=>{if(!output){setOutputUrl('');return;}const u=URL.createObjectURL(output);setOutputUrl(u);return()=>URL.revokeObjectURL(u);},[output]);
-  useEffect(()=>{setState(null);setOutput(null);setError('');},[text,voice,model,transport,mode,strategy,seconds,anchor,steps,guidance,speed,denoise,seed,reference,refText,authorized]);
-  const plan=useMemo(()=>{try{return {chunks:planOmniText(text,{strategy,targetSeconds:seconds}),error:''};}catch(e){return {chunks:[],error:(e as Error).message};}},[text,strategy,seconds]);
+  const spec=useMemo<OmniJobSpec>(()=>({text,model,transport,mode,voice,strategy,targetSeconds:seconds,anchorDesign:anchor,plannerVersion,
+    settings:{steps,guidance,denoise,speed,seed:transport==='dedicated'&&seed.trim()?Number(seed):null},reference:mode==='clone'&&reference?{...reference,text:refText,authorized}:null}),
+  [text,model,transport,mode,voice,strategy,seconds,anchor,plannerVersion,steps,guidance,denoise,speed,seed,reference,refText,authorized]);
+  useEffect(()=>{
+    let alive=true;setState(null);setOutput(null);setError('');
+    if(text.trim())readOmniJobState(spec).then(stored=>{if(alive&&!controller.current&&stored)setState(stored);}).catch(()=>{});
+    return()=>{alive=false;};
+  },[spec,text]);
+  const plan=useMemo(()=>{try{return {chunks:planOmniJob(spec),error:''};}catch(e){return {chunks:[],error:(e as Error).message};}},[spec]);
   const completed=state?.segments.filter(s=>s.status==='complete').length??0;
+  const canAssemble=!!state&&completed===state.chunks.length;
+  const shared=serviceProbe?.model===model?serviceProbe.status:null;
+  const waitingForService=transport==='shared'?shared?.ready!==true:!availability?.dedicated;
 
   async function chooseReference(file:File|undefined){
     if(!file)return;setError('');setAuthorized(false);
@@ -67,24 +91,22 @@ export default function OmniVoiceKazakhLab({sourceText,onBack}:{sourceText?:stri
   }
   function restoreTask(){
     if(!lastSpec)return;const p=lastSpec;
-    try{setText(p.text);setVoice(parseVoice(p.voice));setModel(p.model);setTransport(p.transport);setMode(p.mode);setStrategy(p.strategy);setSeconds(p.targetSeconds);setAnchor(p.anchorDesign);setSteps(p.settings.steps);setGuidance(p.settings.guidance);setSpeed(p.settings.speed);setDenoise(p.settings.denoise);setSeed(p.settings.seed===null?'':String(p.settings.seed));setReference(p.reference);setRefText(p.reference?.text??'');setAuthorized(!!p.reference?.authorized);setMessage('已恢复完整稿件、参考和推理条件；点击“生成 / 恢复此任务”继续已保存段落。');}
+    try{setText(p.text);setVoice(parseVoice(p.voice));setModel(p.model);setTransport(p.transport);setMode(p.mode);setStrategy(p.strategy);setSeconds(p.targetSeconds);setAnchor(p.anchorDesign);setPlannerVersion(p.plannerVersion);setSteps(p.settings.steps);setGuidance(p.settings.guidance);setSpeed(p.settings.speed);setDenoise(p.settings.denoise);setSeed(p.settings.seed===null?'':String(p.settings.seed));setReference(p.reference);setRefText(p.reference?.text??'');setAuthorized(!!p.reference?.authorized);setMessage('已恢复稿件、参考和推理条件。页面会显示已保存段落，可从断点继续。');}
     catch(e){setError((e as Error).message);}
   }
   async function generate(retryIndex?:number){
-    if(busy)return;setError('');setMessage('');setOutput(null);
+    if(busy||controller.current)return;setError('');setMessage('');setOutput(null);
     if(!availability?.enabled){setError('实验服务尚未启用。');return;}
     if(model==='kazakh'&&!usage){setError('请确认此次为非商业研究测试。');return;}
     if(plan.error){setError(plan.error);return;}
     if(mode==='clone'&&(!reference||!authorized||!refText.trim())){setError('需要本人或已授权参考声音及准确文字。');return;}
     const signalController=new AbortController();controller.current=signalController;setBusy(true);
-    const spec:OmniJobSpec={text,model,transport,mode,voice:parseVoice(voice),strategy,targetSeconds:seconds,anchorDesign:anchor,
-      settings:{steps,guidance,denoise,speed,seed:transport==='dedicated'&&seed.trim()?Number(seed):null},reference:mode==='clone'&&reference?{...reference,text:refText,authorized}:null};
     setLastSpec(spec);
-    const run=async()=>{const result=await runOmniJob(spec,browserJobStorage,synthesizeOmniSegment,setState,signalController.signal,retryIndex);setState(result.state);setOutput(result.audio);setMessage('整篇音频已完成。请检查本土词汇、漏读、重复及开头/中间/结尾音色。');};
+    const run=async()=>{const result=await runOmniJob(spec,browserJobStorage,synthesizeOmniSegment,setState,signalController.signal,retryIndex);setState(result.state);setOutput(result.audio);setMessage(result.audio?'整篇音频已完成。请检查本土词汇、漏读、重复及开头/中间/结尾音色。':'已更新选中段落。点击“生成 / 恢复此任务”继续其余段落。');};
     try{
       if(navigator.locks)await navigator.locks.request('qazaq-omnivoice-gpu',{ifAvailable:true},async lock=>{if(!lock)throw new Error('另一个页面正在生成 OmniVoice，请先完成或暂停该任务。');await run();});
       else await run();
-    }catch(e){setError((e as Error).message);}
+    }catch(e){setError((e as Error).message);if(e instanceof OmniServiceWaitError&&transport==='shared')setProbeCount(n=>n+1);}
     finally{if(controller.current===signalController){controller.current=null;setBusy(false);}}
   }
 
@@ -94,12 +116,14 @@ export default function OmniVoiceKazakhLab({sourceText,onBack}:{sourceText?:stri
     <fieldset disabled={busy} className={styles.fields}>
       {lastSpec?<button type="button" onClick={restoreTask}>恢复上次任务设置（{lastSpec.text.length.toLocaleString()} 字符）</button>:null}
       <div className={styles.grid}>
-        <label>模型<select aria-label="OmniVoice 模型" value={model} onChange={e=>setModel(e.target.value as typeof model)}><option value="kazakh">OmniVoice Kazakh · YO-CPT-kk finetune</option><option value="legacy">网站原有模型 · KazakhTTS（公共演示已暂停）</option><option value="base">通用原版 k2-fsa/OmniVoice · 额外对照</option></select></label>
+        <label>模型<select aria-label="OmniVoice 模型" value={model} onChange={e=>setModel(e.target.value as typeof model)}><option value="kazakh">OmniVoice Kazakh · YO-CPT-kk finetune</option><option value="legacy">网站原有模型 · KazakhTTS</option><option value="base">通用原版 k2-fsa/OmniVoice · 额外对照</option></select></label>
         <label>推理服务<select value={transport} onChange={e=>setTransport(e.target.value as typeof transport)}><option value="shared">免费公共演示 · 有配额和排队</option><option value="dedicated" disabled={!availability?.dedicated}>已有专用服务{availability?.dedicated?'':' · 尚未配置'}</option></select></label>
       </div>
+      {availability?.enabled&&transport==='shared'?<div className={`${styles.service} ${shared?.ready===false&&shared.code!=='space-starting'?styles.serviceDown:''}`}><span role="status">{shared?(shared.ready?'公共演示已就绪。':shared.message):'正在检查公共演示状态…'}</span><button type="button" onClick={()=>setProbeCount(n=>n+1)} disabled={!shared}>检查服务状态</button></div>:null}
       <p className={styles.note}>{transport==='shared'?'公共演示不提供固定种子和跨请求 prompt 缓存，无法证明所加载权重的精确版本；需要持续核验。':'专用服务按固定权重和 Tokenizer 版本运行，单 GPU 串行处理，复用已编码参考。'}</p>
       <label>哈萨克语稿件<textarea aria-label="OmniVoice Kazakh 稿件" rows={9} value={text} onChange={e=>setText(e.target.value)} spellCheck={false}/></label>
-      <div className={styles.counter}>{text.length.toLocaleString()} / 15,000 字符 · 预计 {plan.chunks.length} 个完整语义块 <button type="button" onClick={()=>setText(sourceText??DEFAULT)}>同步主工作台稿件</button></div>
+      <div className={styles.counter}><span>{text.length.toLocaleString()} / 15,000 字符 · {plan.chunks.length} 个完整语义块{strategy==='semantic'&&plan.chunks.length>0?` · 最长预计 ${Math.round(Math.max(...plan.chunks.map(c=>estimateOmniSeconds(c.text))))} 秒`:''}</span><button type="button" onClick={()=>{setText(sourceText??DEFAULT);setPlannerVersion(2);}}>同步主工作台稿件</button></div>
+      {plannerVersion===undefined&&strategy==='semantic'?<p className={styles.note}>已保留原任务的分段，方便续传。 <button type="button" onClick={()=>{setPlannerVersion(2);setMessage('已用新版分段。原任务的音频和断点仍保留。');}}>用新版重新分段</button></p>:null}
       <div className={styles.presets}>{NEWS_VOICES.map(p=><button key={p.id} type="button" className={buildInstruct(voice)===p.instruct?styles.selected:''} onClick={()=>{setVoice(p.voice);setName(p.name);setSavedId('');}}><strong>{p.id} · {p.name}</strong></button>)}</div>
       <div className={styles.grid}>
         <label>声音模式<select value={mode} onChange={e=>setMode(e.target.value as typeof mode)}><option value="design">声音设计</option><option value="clone">固定参考声音克隆</option></select></label>
@@ -125,8 +149,8 @@ export default function OmniVoiceKazakhLab({sourceText,onBack}:{sourceText?:stri
     {plan.error?<p role="alert" className={styles.error}>{plan.error}</p>:null}
     {error?<p role="alert" className={styles.error}>{error}</p>:null}
     {message?<p role="status">{message}</p>:null}
-    <div className={styles.actions}><button className="generate-button" type="button" disabled={busy||!availability?.enabled||!!plan.error||(model==='kazakh'&&!usage)} onClick={()=>void generate()}>{busy?'正在生成…':'生成 / 恢复此任务'}</button>{busy?<button type="button" onClick={()=>controller.current?.abort()}>暂停并保留断点</button>:null}</div>
-    {state?<div aria-live="polite"><p>{completed} / {state.chunks.length} 段 · {state.status==='complete'?'已完成':state.status==='paused'?'已暂停':state.status==='failed'?'等待检查 / 局部重试':'正在生成'}</p><progress max={state.chunks.length} value={completed}/><ol className={styles.segments}>{state.chunks.map((chunk,i)=><li key={i}><span>{i+1}. {chunk.text.trim().slice(0,75)}{chunk.text.length>75?'…':''}</span><small>{state.segments[i].status} · 已尝试 {state.segments[i].attempts}/2{state.segments[i].seconds?` · ${state.segments[i].seconds!.toFixed(1)} 秒`:''}</small><button type="button" disabled={busy||state.segments[i].attempts>=2||(i===0&&!!state.anchor)} onClick={()=>void generate(i)}>仅重试此段</button></li>)}</ol></div>:null}
+    <div className={styles.actions}><button className="generate-button" type="button" disabled={busy||!availability?.enabled||!!plan.error||(!canAssemble&&waitingForService)||(model==='kazakh'&&!usage)} onClick={()=>void generate()}>{busy?'正在生成…':canAssemble?'合成已保存的片段':'生成 / 恢复此任务'}</button>{busy?<button type="button" onClick={()=>controller.current?.abort()}>暂停并保留断点</button>:null}</div>
+    {state?<div aria-live="polite"><p>{completed} / {state.chunks.length} 段 · {JOB_LABELS[state.status]}</p><progress aria-label="生成进度" max={state.chunks.length} value={completed}/><ol className={styles.segments}>{state.chunks.map((chunk,i)=><li key={i}><span>{i+1}. {chunk.text.trim().slice(0,75)}{chunk.text.length>75?'…':''}</span><small>{PART_LABELS[state.segments[i].status]} · 已尝试 {state.segments[i].attempts}/2{state.segments[i].seconds?` · ${state.segments[i].seconds!.toFixed(1)} 秒`:''}</small><button type="button" disabled={busy||waitingForService||state.segments[i].attempts===0||state.segments[i].attempts>=2||(i===0&&!!state.anchor)||(model==='kazakh'&&!usage)} onClick={()=>void generate(i)}>仅重试此段</button></li>)}</ol></div>:null}
     {outputUrl?<div className={styles.output}><h3>完整 OmniVoice 音频</h3><audio controls src={outputUrl} aria-label="OmniVoice Kazakh 完整音频"/><a className={styles.download} href={outputUrl} download={`omnivoice-${model}-${state?.id.slice(0,12)??'news'}.wav`}>下载完整 WAV</a></div>:null}
   </section>;
 }
