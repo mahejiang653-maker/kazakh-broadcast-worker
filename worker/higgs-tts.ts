@@ -33,7 +33,7 @@ export function speechPayload(data: Record<string, unknown>) {
   const text = data.paragraphPause === true ? input.replace(/\n\s*\n/g, "\n<|prosody:pause|>\n") : input;
   return { model: MODEL, input: emotion + speed + expressive + text, voice, ...(data.autoLanguage === true ? {} : { language: "kaz" }), normalize: data.normalize === true, stream: true, response_format: "pcm", timestamps: false };
 }
-export async function handleHiggs(request: Request, env: HiggsEnv, fetcher: typeof fetch = fetch) {
+export async function handleHiggs(request: Request, env: HiggsEnv, fetcher: typeof fetch = (...args) => fetch(...args)) {
   if (request.method !== "POST") return json({ error: "请使用 POST。" }, 405);
   const blocked = guard(request, env); if (blocked) return blocked;
   let data: Record<string, unknown>; try { data = await readBody(request); } catch { return json({ error: "请求格式错误或过大。" }, 400); }
@@ -48,10 +48,11 @@ export async function handleHiggs(request: Request, env: HiggsEnv, fetcher: type
     payload = { ref_audio: audio, ref_text: transcript, title }; endpoint = "/voices";
   } else return json({ error: "未知接口。" }, 404);
   try {
-    const upstream = await fetcher(BASE + endpoint, { method: "POST", headers: { Authorization: "Bearer " + key(env), "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: request.signal, redirect: "error" });
+    const upstream = await fetcher(BASE + endpoint, { method: "POST", headers: { Authorization: "Bearer " + key(env), "Content-Type": "application/json" }, body: JSON.stringify(payload), redirect: "manual" });
+    if (upstream.status >= 300 && upstream.status < 400) { await upstream.body?.cancel(); return json({ error: "Boson API 返回重定向，已安全拦截。", code: "BOSON_REDIRECT", upstreamStatus: upstream.status }, 502); }
     if (!upstream.ok) { await upstream.body?.cancel(); return json({ error: "Boson API HTTP " + upstream.status + "；请检查额度、音色或参数。", upstreamStatus: upstream.status }, 502); }
     if (endpoint === "/voices") { const result = await upstream.json() as { voice_id?: string }; if (!result.voice_id || !/^voice_[a-f0-9]{64}$/i.test(result.voice_id)) return json({ error: "未收到有效 Voice ID。" }, 502); return json({ voiceId: result.voice_id }); }
     if (!upstream.body || /json|text\/html/i.test(upstream.headers.get("Content-Type") || "")) return json({ error: "未收到 PCM 音频。" }, 502);
     return new Response(upstream.body, { headers: { ...HEADERS, "Content-Type": "application/octet-stream", "X-Higgs-Sample-Rate": "24000", "X-Higgs-Model": MODEL } });
-  } catch { return json({ error: "Boson API 连接中断或失败。不会自动重试。" }, 502); }
+  } catch (error) { const name = error instanceof Error ? error.name : "UnknownError"; const message = error instanceof Error ? error.message : ""; const code = /illegal invocation/i.test(message) ? "BOSON_FETCH_BINDING" : /redirect/i.test(message) ? "BOSON_REDIRECT" : /abort|timeout/i.test(name + " " + message) ? "BOSON_TIMEOUT" : "BOSON_FETCH_FAILED"; return json({ error: "Boson API 连接失败（" + code + "）。不会自动重试。", code }, 502); }
 }
