@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import OmniVoiceStudio from "./components/OmniVoiceStudio";
 import PiperLocalStudio from "./components/PiperLocalStudio";
 import FishS21TestStudio from "./components/FishS21TestStudio";
+import HiggsStudio from "./components/HiggsStudio";
 import M3Gemini4Live from "./components/M3Gemini4Live";
 import { LIVE_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength } from "./lib/gemini4-live-protocol.mjs";
 import { M3LivePreview, M3LiveError, receiveM3LiveAudio, type M3LiveTimings } from "./lib/m3-live-client";
@@ -2375,6 +2376,7 @@ export default function Home() {
 
       <OmniVoiceStudio sourceText={text} />
       <PiperLocalStudio sourceText={text} />
+      <HiggsStudio sourceText={text} />
       <FishS21TestStudio sourceText={text} />
 
       <footer>
