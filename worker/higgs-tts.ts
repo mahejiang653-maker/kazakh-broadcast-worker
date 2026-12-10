@@ -1,5 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-export type HiggsEnv = { BOSON_API_KEY?: string; KZ?: string; HIGGS_ACCESS_PIN?: string; GEMINI4_LIVE_ACCESS_TOKEN?: string; ELEVENLABS_ACCESS_PIN?: string };
+export type HiggsEnv = { BOSON_API_KEY?: string; KZ?: string; };
 const MODEL = "higgs-tts-3.1";
 const MAX_TEXT = 6000;
 const MAX_BODY = 3_000_000;
@@ -7,15 +6,11 @@ const BASE = "https://api.boson.ai/v1/audio";
 const HEADERS = { "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff" };
 const json = (data: object, status = 200) => Response.json(data, { status, headers: HEADERS });
 function key(env: HiggsEnv) { return env.BOSON_API_KEY?.trim() || env.KZ?.trim(); }
-function access(env: HiggsEnv) { return [env.HIGGS_ACCESS_PIN, env.GEMINI4_LIVE_ACCESS_TOKEN, env.ELEVENLABS_ACCESS_PIN].map(x => x?.trim()).find(x => x && x.length >= 12); }
-export function higgsStatus(env: HiggsEnv) { return json({ model: MODEL, configured: Boolean(key(env)), accessConfigured: Boolean(access(env)), maxCharacters: MAX_TEXT }); }
+export function higgsStatus(env: HiggsEnv) { return json({ model: MODEL, configured: Boolean(key(env)), accessRequired: false, maxCharacters: MAX_TEXT }); }
 function guard(request: Request, env: HiggsEnv) {
-  if (!key(env) || !access(env)) return json({ error: "Higgs 密钥或私人访问密码未配置（至少12字符）。" }, 503);
+  if (!key(env)) return json({ error: "Higgs API 密钥未配置。" }, 503);
   const origin = request.headers.get("Origin");
   if (origin && origin !== new URL(request.url).origin) return json({ error: "仅允许本站调用。" }, 403);
-  const auth = request.headers.get("Authorization") ?? "";
-  const hash = (s: string) => createHash("sha256").update(s).digest();
-  if (auth.length > 512 || !timingSafeEqual(hash(auth), hash("Bearer " + access(env)))) return json({ error: "私人访问密码不正确。" }, 401);
   return null;
 }
 async function readBody(request: Request): Promise<Record<string, unknown>> {
