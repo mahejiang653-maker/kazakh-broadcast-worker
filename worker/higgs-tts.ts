@@ -48,10 +48,11 @@ export async function handleHiggs(request: Request, env: HiggsEnv, fetcher: type
     payload = { ref_audio: audio, ref_text: transcript, title }; endpoint = "/voices";
   } else return json({ error: "未知接口。" }, 404);
   try {
-    const upstream = await fetcher(BASE + endpoint, { method: "POST", headers: { Authorization: "Bearer " + key(env), "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: request.signal, redirect: "error" });
-    if (!upstream.ok) { await upstream.body?.cancel(); return json({ error: "Boson API HTTP " + upstream.status + "；请检查额度、音色或参数。", upstreamStatus: upstream.status }, 502); }
+    const upstream = await fetcher(BASE + endpoint, { method: "POST", headers: { Authorization: "Bearer " + key(env), "Content-Type": "application/json" }, body: JSON.stringify(payload), redirect: "manual" });
+    if ([301,302,303,307,308].includes(upstream.status)) { await upstream.body?.cancel().catch(() => {}); return json({ error: "Boson API 返回重定向 HTTP " + upstream.status + "，已阻止转发密钥。", code: "HIGGS_UPSTREAM_REDIRECT", upstreamStatus: upstream.status }, 502); }
+    if (!upstream.ok) { await upstream.body?.cancel().catch(() => {}); return json({ error: "Boson API HTTP " + upstream.status + "；请检查额度、音色或参数。", upstreamStatus: upstream.status }, 502); }
     if (endpoint === "/voices") { const result = await upstream.json() as { voice_id?: string }; if (!result.voice_id || !/^voice_[a-f0-9]{64}$/i.test(result.voice_id)) return json({ error: "未收到有效 Voice ID。" }, 502); return json({ voiceId: result.voice_id }); }
     if (!upstream.body || /json|text\/html/i.test(upstream.headers.get("Content-Type") || "")) return json({ error: "未收到 PCM 音频。" }, 502);
     return new Response(upstream.body, { headers: { ...HEADERS, "Content-Type": "application/octet-stream", "X-Higgs-Sample-Rate": "24000", "X-Higgs-Model": MODEL } });
-  } catch { return json({ error: "Boson API 连接中断或失败。不会自动重试。" }, 502); }
+  } catch (error) { const kind = error instanceof Error ? error.name : "UnknownError"; const reason = kind === "AbortError" || kind === "TimeoutError" ? "连接已取消或超时" : kind === "TypeError" ? "Worker 到 Boson 的请求或网络异常" : "上游处理异常"; return json({ error: "Boson API：" + reason + "（" + kind + "）。不会自动重试。", code: "HIGGS_UPSTREAM_EXCEPTION" }, 502); }
 }
