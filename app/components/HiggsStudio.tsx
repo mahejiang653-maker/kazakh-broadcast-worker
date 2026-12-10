@@ -12,8 +12,8 @@ function wavHeader(bytes: number) {
   write(36,"data"); view.setUint32(40,bytes,true); return buffer;
 }
 export default function HiggsStudio({ sourceText }: { sourceText: string }) {
-  const [status,setStatus] = useState<{configured?:boolean;accessConfigured?:boolean}|null>(null);
-  const [pin,setPin] = useState(""), [text,setText] = useState(SAMPLE), [voice,setVoice] = useState("adam"), [custom,setCustom] = useState("");
+  const [status,setStatus] = useState<{configured?:boolean}|null>(null);
+  const [text,setText] = useState(SAMPLE), [voice,setVoice] = useState("adam"), [custom,setCustom] = useState("");
   const [speed,setSpeed] = useState("normal"), [emotion,setEmotion] = useState("neutral"), [expressive,setExpressive] = useState("normal");
   const [paragraphPause,setParagraphPause] = useState(false), [normalize,setNormalize] = useState(false), [autoLanguage,setAutoLanguage] = useState(false);
   const [file,setFile] = useState<File|null>(null), [refText,setRefText] = useState(""), [title,setTitle] = useState("Kazakh news"), [consent,setConsent] = useState(false);
@@ -23,13 +23,13 @@ export default function HiggsStudio({ sourceText }: { sourceText: string }) {
   useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); },[audio]);
   useEffect(() => () => controller.current?.abort(),[]);
   const count = Array.from(text.trim()).length;
-  const available = !!status?.configured && !!status?.accessConfigured;
+  const available = !!status?.configured;
   async function post(path:string,data:object,signal:AbortSignal) {
-    const res = await fetch(path,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+pin.trim()},body:JSON.stringify(data),signal});
+    const res = await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
     if (!res.ok) { const err = await res.json().catch(()=>({})); throw new Error(err.error || "HTTP "+res.status); } return res;
   }
   async function generate() {
-    if (controller.current || !available || !pin || !count || count>6000 || (voice==="custom" && !custom.trim())) return;
+    if (controller.current || !available || !count || count>6000 || (voice==="custom" && !custom.trim())) return;
     const abort = new AbortController(); controller.current=abort; setBusy(true); setError(""); setSeconds(0); setAudio("");
     try {
       const res = await post("/api/higgs-tts",{text,voice:voice==="custom"?custom.trim():voice,speed,emotion,expressive,paragraphPause,normalize,autoLanguage},abort.signal);
@@ -44,7 +44,7 @@ export default function HiggsStudio({ sourceText }: { sourceText: string }) {
     finally { controller.current=null;setBusy(false); }
   }
   async function clone() {
-    if(controller.current || !available || !pin || !file || !refText.trim() || !consent) return;
+    if(controller.current || !available || !file || !refText.trim() || !consent) return;
     if(file.size>2_000_000){setError("参考录音最大2MB。");return;}
     const abort=new AbortController();controller.current=abort;setBusy(true);setError("");
     try {
@@ -58,8 +58,7 @@ export default function HiggsStudio({ sourceText }: { sourceText: string }) {
   return <section id="higgs-tts" aria-label="M4 Higgs TTS" style={{margin:"2rem auto",padding:"1.5rem",maxWidth:920,border:"1px solid #64748b",borderRadius:18}}>
     <h2>M4 · Higgs TTS 3.1（实验）</h2>
     <p>哈萨克语全文一次提交，服务器内部流式合成；固定音色，原始24kHz WAV，无自动重试。先试听短文，再测试整篇。</p>
-    <p role="status">{!status?"服务状态尚未确认":!status.configured?"API密钥未配置":!status.accessConfigured?"私人访问密码未配置（至少12字符）":"服务端配置已就绪，尚未验证API额度"}</p>
-    <label style={field}>私人访问密码 <input type="password" autoComplete="off" value={pin} onChange={e=>setPin(e.target.value)} /></label>
+    <p role="status">{!status?"服务状态尚未确认":!status.configured?"API密钥未配置":"服务端配置已就绪，尚未验证API额度"}</p>
     <button type="button" disabled={busy} onClick={()=>setText(sourceText)}>载入主文稿（不截断）</button>
     <label style={field}>哈萨克语正文<textarea rows={8} style={full} value={text} onChange={e=>setText(e.target.value)}/><small>{count}/6000字符；按 $0.014/千字符参考价约 ${(count*0.014/1000).toFixed(3)}，实际以 Boson 账单为准。</small></label>
     <label style={field}>固定音色 <select value={voice} onChange={e=>setVoice(e.target.value)}>{PRESETS.map(v=><option key={v} value={v}>{v}</option>)}<option value="custom">自定义 Voice ID</option></select></label>
@@ -70,7 +69,7 @@ export default function HiggsStudio({ sourceText }: { sourceText: string }) {
     <label style={field}><input type="checkbox" checked={paragraphPause} onChange={e=>setParagraphPause(e.target.checked)}/> 段间停顿</label>
     <label style={field}><input type="checkbox" checked={normalize} onChange={e=>setNormalize(e.target.checked)}/> 自动文本规范化（默认关闭以保留新闻原稿）</label>
     <label style={field}><input type="checkbox" checked={autoLanguage} onChange={e=>setAutoLanguage(e.target.checked)}/> 混合语言自动检测（默认固定 kaz）</label>
-    <button type="button" disabled={busy||!available||!pin||!count||count>6000||(voice==="custom"&&!custom.trim())} onClick={generate}>{busy?"处理中…":"生成 Higgs 音频"}</button>
+    <button type="button" disabled={busy||!available||!count||count>6000||(voice==="custom"&&!custom.trim())} onClick={generate}>{busy?"处理中…":"生成 Higgs 音频"}</button>
     {busy && <button type="button" onClick={()=>controller.current?.abort()}>取消</button>}
     <p aria-live="polite">已接收音频：{seconds} 秒</p>
     {error&&<p role="alert">{error}</p>}
@@ -80,7 +79,7 @@ export default function HiggsStudio({ sourceText }: { sourceText: string }) {
     <label style={field}>参考音频（最多2MB）<input type="file" accept="audio/*" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
     <label style={field}>参考音频准确原文<textarea style={full} rows={3} maxLength={2000} value={refText} onChange={e=>setRefText(e.target.value)}/></label>
     <label style={field}><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> 我拥有该声音的使用权并同意上传至 Boson</label>
-    <button type="button" disabled={busy||!available||!pin||!file||!refText.trim()||!consent} onClick={clone}>注册 Voice ID</button>
+    <button type="button" disabled={busy||!available||!file||!refText.trim()||!consent} onClick={clone}>注册 Voice ID</button>
     </details>
   </section>;
 }
