@@ -1138,10 +1138,10 @@ export default function Home() {
             被听见。
           </h1>
           <p className="hero-description">
-            现在提供五套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live。
+            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live，M4 提供 Higgs TTS 3.1。
           </p>
           <div className="feature-row" aria-label="功能特点">
-            <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini</span>
+            <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini / Higgs</span>
             <span>Edge / v3 中哈自动混读</span>
             <span>三种模式均可调倍速</span>
             <span>ISSAI 式表达标签</span>
@@ -1528,6 +1528,15 @@ export default function Home() {
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
+
+              <a className="voice-option" href="#higgs-tts" aria-label="打开 M4 Higgs TTS 3.1" style={{ textDecoration: "none", color: "inherit" }}>
+                <span className="voice-avatar">H</span>
+                <span className="voice-copy">
+                  <strong>M4 · Higgs TTS 3.1</strong>
+                  <small>哈萨克语 · 全文流式生成 · 声音克隆 · WAV · 无需访问密码</small>
+                </span>
+                <span aria-hidden="true">↓</span>
+              </a>
 
               <label className={`voice-option ${engine === "omnivoice" ? "selected" : ""}`}>
                 <input
@@ -2374,15 +2383,15 @@ export default function Home() {
         </section>
       </section>
 
+      <HiggsStudio sourceText={text} />
       <OmniVoiceStudio sourceText={text} />
       <PiperLocalStudio sourceText={text} />
-      <HiggsStudio sourceText={text} />
       <FishS21TestStudio sourceText={text} />
 
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>
