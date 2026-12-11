@@ -184,7 +184,7 @@ const ELEVEN_V3_DIRECTION_TAGS = [
 ] as const;
 
 
-type Engine = "edge" | "eleven" | "gemini" | "omnivoice" | "piper";
+type Engine = "edge" | "eleven" | "gemini" | "higgs" | "omnivoice" | "piper";
 type PresetId = (typeof PRESETS)[number]["id"];
 type EmotionAnalysisStatus = "idle" | "analyzing" | "completed" | "failed";
 type VoiceDirectorStatus = "idle" | "analyzing" | "completed" | "failed";
@@ -354,8 +354,8 @@ export default function Home() {
     "gemini-3.8-flash-tts",
   );
   const isGemini4Live = engine === "gemini" && geminiModel === LIVE_MODEL;
-  const characterCount = isGemini4Live ? scriptLength(text) : text.length;
-  const characterLimit = isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
+  const characterCount = engine === "higgs" ? Array.from(text.trim()).length : isGemini4Live ? scriptLength(text) : text.length;
+  const characterLimit = engine === "higgs" ? 6000 : isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
   const [geminiVoices, setGeminiVoices] = useState<GeminiVoice[]>([
     ...GEMINI_NAMED_MALE_VOICES,
   ]);
@@ -815,6 +815,7 @@ export default function Home() {
   }
 
   async function generateAudio() {
+    if (engine === "higgs") return; // M4 owns its own streaming synthesis lifecycle.
     const cleanText = text.trim();
     if (!cleanText) {
       setError("请先粘贴一段哈萨克语文本。");
@@ -1119,7 +1120,9 @@ export default function Home() {
               ? "高质量模式 · ElevenLabs v3"
               : engine === "gemini"
                 ? "M3 · 固定哈萨克男性主播"
-                : engine === "omnivoice"
+                : engine === "higgs"
+                  ? "M4 · Higgs TTS 3.1"
+                  : engine === "omnivoice"
                   ? "免费模式 2 · KazakhTTS-OmniVoice"
                   : "免费模式 3 · Piper Local"}
         </div>
@@ -1529,14 +1532,15 @@ export default function Home() {
                 <span className="radio-mark" aria-hidden="true" />
               </label>
 
-              <a className="voice-option" href="#higgs-tts" aria-label="打开 M4 Higgs TTS 3.1" style={{ textDecoration: "none", color: "inherit" }}>
+              <label className={`voice-option ${engine === "higgs" ? "selected" : ""}`}>
+                <input type="radio" name="engine" value="higgs" checked={engine === "higgs"} onChange={() => selectEngine("higgs")} />
                 <span className="voice-avatar">H</span>
                 <span className="voice-copy">
                   <strong>M4 · Higgs TTS 3.1</strong>
                   <small>哈萨克语 · 全文流式生成 · 声音克隆 · WAV · 无需访问密码</small>
                 </span>
-                <span aria-hidden="true">↓</span>
-              </a>
+                <span className="radio-mark" aria-hidden="true" />
+              </label>
 
               <label className={`voice-option ${engine === "omnivoice" ? "selected" : ""}`}>
                 <input
@@ -2102,6 +2106,8 @@ export default function Home() {
               </div>
               </>}
             </>
+          ) : engine === "higgs" ? (
+            <HiggsStudio sourceText={text} />
           ) : engine === "omnivoice" ? (
             <>
               <div className="broadcast-note" style={{ marginTop: 24 }}>
@@ -2152,7 +2158,7 @@ export default function Home() {
             </>
           )}
 
-          {engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
+          {engine !== "higgs" && engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
             <>
           {error ? (
             <div className="error-message" role="alert">
@@ -2383,7 +2389,6 @@ export default function Home() {
         </section>
       </section>
 
-      <HiggsStudio sourceText={text} />
       <OmniVoiceStudio sourceText={text} />
       <PiperLocalStudio sourceText={text} />
       <FishS21TestStudio sourceText={text} />
