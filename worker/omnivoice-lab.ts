@@ -1,7 +1,7 @@
 import {OMNI_LOCK,parseVoice,buildInstruct,decodeWav,audioSummary,sha256} from '../app/lib/omnivoice-lab';
 import type {OmniModel,VoiceDesign,OmniSettings,OmniSharedStatus} from '../app/lib/omnivoice-lab';
 
-type Env={OMNIVOICE_KAZAKH_LAB_ENABLED?:string;OMNIVOICE_SERVICE_URL?:string;OMNIVOICE_SERVICE_TOKEN?:string};
+type Env={OMNIVOICE_KAZAKH_LAB_ENABLED?:string;OMNIVOICE_KAZAKH_STUDIO_ENABLED?:string;OMNIVOICE_SERVICE_URL?:string;OMNIVOICE_SERVICE_TOKEN?:string};
 type Reference={audioBase64:string;hash?:string;text:string;authorized:boolean;source?:string};
 const checked=new Map<OmniModel,{expires:number;status:OmniSharedStatus}>();
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}});
@@ -78,13 +78,26 @@ function referenceBytes(reference:Reference){
   return bytes;
 }
 
-export async function handleOmniLab(request:Request,env:Env):Promise<Response>{
-  if(env.OMNIVOICE_KAZAKH_LAB_ENABLED!=='true')return json({enabled:false,error:'OmniVoice 实验功能未启用。'},404);
+function dedicatedService(env:Env){
+  const token=env.OMNIVOICE_SERVICE_TOKEN?.trim();
+  if(!env.OMNIVOICE_SERVICE_URL||!token)return null;
+  try{
+    const url=new URL(env.OMNIVOICE_SERVICE_URL);
+    return url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash?{base:url.href.replace(/\/$/u,''),token}:null;
+  }catch{return null;}
+}
+
+export async function handleOmniLab(request:Request,env:Env,studio=false):Promise<Response>{
+  if(studio?env.OMNIVOICE_KAZAKH_STUDIO_ENABLED!=='true':env.OMNIVOICE_KAZAKH_LAB_ENABLED!=='true')
+    return json(studio?{enabled:false,code:'studio-disabled',error:'OmniVoice Kazakh 尚未启用；已完成的段落会保留。'}:{enabled:false,error:'OmniVoice 实验功能未启用。'},404);
+  const dedicated=dedicatedService(env);
+  if(studio&&!dedicated)return json({enabled:false,dedicated:false,error:'尚未连接专用推理服务。',code:'dedicated-unconfigured'},503);
   if(request.method==='GET'){
+    if(studio)return json({enabled:true,dedicated:true,model:OMNI_LOCK.models.kazakh.id,revision:OMNI_LOCK.models.kazakh.revision});
     const model=new URL(request.url).searchParams.get('model');
     if(model!==null&&!isModel(model))return json({error:'无效模型。'},400);
     const status=model?await sharedStatus(model,request.signal):undefined;
-    return json({enabled:true,version:OMNI_LOCK.version,models:OMNI_LOCK.models,dedicated:!!(env.OMNIVOICE_SERVICE_URL&&env.OMNIVOICE_SERVICE_TOKEN),shared:{seed:false,persistentClonePrompt:false,modelRevisionAttested:false},sharedStatus:status,scope:'noncommercial-research'});
+    return json({enabled:true,version:OMNI_LOCK.version,models:OMNI_LOCK.models,dedicated:!!dedicated,shared:{seed:false,persistentClonePrompt:false,modelRevisionAttested:false},sharedStatus:status,scope:'noncommercial-research'});
   }
   if(request.method!=='POST')return json({error:'不支持此方法。'},405);
   let body:Record<string,unknown>,voice:VoiceDesign,settings:OmniSettings,ref:Reference|null,refBytes:Uint8Array|null=null,model:OmniModel,mode:'design'|'clone',transport:'shared'|'dedicated';
@@ -92,6 +105,7 @@ export async function handleOmniLab(request:Request,env:Env):Promise<Response>{
     body=JSON.parse(new TextDecoder().decode(await limitedBytes(request,3*1024*1024)));
     if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('请求内容无效。');
     if(!isModel(body.model))throw new Error('无效模型。');model=body.model;
+    if(studio&&(model!=='kazakh'||body.transport!=='dedicated'))throw new Error('正式 OmniVoice 仅使用指定 Kazakh 模型和专用推理服务。');
     if(model==='kazakh'&&body.usage!=='noncommercial-research')return json({error:'该模型限非商业研究测试，请先确认使用场景。'},403);
     transport=body.transport as typeof transport;if(transport!=='shared'&&transport!=='dedicated')throw new Error('无效推理服务。');
     mode=body.mode as typeof mode;if(mode!=='design'&&mode!=='clone')throw new Error('无效声音模式。');
@@ -106,9 +120,8 @@ export async function handleOmniLab(request:Request,env:Env):Promise<Response>{
   try{
     let bytes:Uint8Array,provenance='shared-demo-space-locked-not-weight-attested';
     if(transport==='dedicated'){
-      if(!env.OMNIVOICE_SERVICE_URL||!env.OMNIVOICE_SERVICE_TOKEN)throw new NotAdmitted('尚未配置专用 OmniVoice 推理服务。','dedicated-unconfigured',503);
-      const base=new URL(env.OMNIVOICE_SERVICE_URL);if(base.protocol!=='https:')throw new Error('专用服务必须使用 HTTPS。');
-      const response=await remote(`${base.href.replace(/\/$/u,'')}/v1/synthesize`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${env.OMNIVOICE_SERVICE_TOKEN}`},body:JSON.stringify({...body,voice,instruct:buildInstruct(voice),settings,reference:ref,revision:OMNI_LOCK.models[model].revision})},request.signal,300000);
+      if(!dedicated)throw new NotAdmitted('尚未配置专用 OmniVoice 推理服务。','dedicated-unconfigured',503);
+      const response=await remote(`${dedicated.base}/v1/synthesize`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${dedicated.token}`},body:JSON.stringify({...body,voice,instruct:buildInstruct(voice),settings,reference:ref,revision:OMNI_LOCK.models[model].revision})},request.signal,300000);
       if(!response.ok){
         const detail=await response.json().catch(()=>null) as {error?:string;detail?:string;code?:string}|null;
         if(response.status===429&&detail?.code==='gpu-busy')throw new NotAdmitted('专用 GPU 正在处理其他段落，请稍后继续。','gpu-busy',429);
@@ -139,7 +152,7 @@ export async function handleOmniLab(request:Request,env:Env):Promise<Response>{
       }
     }
     decodeWav(bytes.buffer as ArrayBuffer);
-    return new Response(bytes as BodyInit,{headers:{'Content-Type':'audio/wav','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Omni-Model':OMNI_LOCK.models[model].id,'X-Omni-Provenance':provenance}});
+    return new Response(bytes as BodyInit,{headers:{'Content-Type':'audio/wav','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Omni-Model':OMNI_LOCK.models[model].id,'X-Omni-Provenance':provenance,...(transport==='dedicated'?{'X-Omni-Revision':OMNI_LOCK.models[model].revision}:{})}});
   }catch(error){
     if(request.signal.aborted)return json({error:'任务已取消。'},499);
     if(error instanceof NotAdmitted)return json({error:error.message,code:error.code},error.status);

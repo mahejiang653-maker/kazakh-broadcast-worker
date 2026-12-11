@@ -1,8 +1,9 @@
 # OmniVoice Kazakh lab backend
 
 This is an adapter for an existing GPU machine, not a GPU provisioning script.
-The production default and `/api/omnivoice` remain unchanged. The experimental
-gateway `/api/omnivoice-lab` is disabled unless `OMNIVOICE_KAZAKH_LAB_ENABLED=true`.
+The original `/api/omnivoice` remains available for rollback. The experimental
+gateway `/api/omnivoice-lab` requires `OMNIVOICE_KAZAKH_LAB_ENABLED=true`.
+The separate production gateway `/api/omnivoice-kazakh` is off by default.
 
 ## Reviewed identities
 
@@ -69,8 +70,8 @@ explicitly sets `OMNIVOICE_ALLOW_CPU_TEST=true`; no CPU weight load occurs by
 default or during health checks.
 
 Expose the service through the host's existing HTTPS ingress. Set Worker secrets
-`OMNIVOICE_SERVICE_URL` and `OMNIVOICE_SERVICE_TOKEN` in the lab environment only.
-Do not configure or replace production model defaults before user approval.
+`OMNIVOICE_SERVICE_URL` and `OMNIVOICE_SERVICE_TOKEN` for the lab to test it.
+Enable the production secrets only when preparing an authorized cutover as described below.
 `GET /health` reports availability/configuration without loading models.
 `POST /v1/synthesize` requires the service bearer token and validates the request
 before model load. A busy GPU returns 429 instead of loading another model.
@@ -177,12 +178,27 @@ versions, GPU peak memory, or cost. Those fields remain unavailable until a
 controlled backend provides measurements. The inspection/runtime report records
 the actual successful and blocked cases separately.
 
-## Rollback / promotion
+## Production switch and rollback
 
-All changes start on `feat/omnivoice-kazakh-lab-20261129`; production main is not
-changed. Its preview workflow deploys the same application to the separate
-`kazakh-broadcast-worker-omnivoice-lab` Worker, never the production Worker name.
-The original UI/route and other engines remain in the application. Disabling
-`OMNIVOICE_KAZAKH_LAB_ENABLED` closes the new endpoint; the old route stays intact.
-Do not enable an experimental production default until the user confirms the
-use case and accepts the real long-form listening results.
+Preview deployments use the separate `kazakh-broadcast-worker-omnivoice-lab`
+Worker. The original OmniVoice panel stays in place when the production switch is
+off or the production Worker lacks the service binding.
+
+1. Confirm the deployment is within the model's noncommercial license and use an
+   existing backend with approved access to the pinned YO-CPT-kk weights.
+2. Configure `OMNIVOICE_SERVICE_URL` and `OMNIVOICE_SERVICE_TOKEN` as production
+   Worker secrets, and use the same values in the corresponding repository
+   Actions secrets for the release check. Set credentials on the host using its
+   secret store. The backend's `OMNIVOICE_NONCOMMERCIAL_CONFIRMED` flag must
+   reflect the actual approved use.
+3. Set Actions variable `OMNIVOICE_KAZAKH_STUDIO_ENABLED=true` for the release.
+   The main-branch workflow runs `node scripts/verify-omnivoice-cutover.mjs`
+   **before** publishing: it checks the authorized backend and requires a fresh,
+   non-silent PCM WAV carrying the exact model revision. If access, configuration,
+   or synthesis fails, the workflow stops before publishing.
+4. The enabled homepage mounts the Kazakh form at the original `#omnivoice`
+   section. This route accepts only the pinned Kazakh checkpoint via the
+   dedicated service. It never uses a public Space for a production segment.
+5. To roll back, set the Actions variable to `false` and deploy the same code
+   again, or restore the previous Worker version through the normal release
+   controls. The original panel and route do not require a data migration.

@@ -1,6 +1,15 @@
 import lock from '../../config/omnivoice-kazakh.json';
 
 export const OMNI_LOCK = lock;
+export const OMNI_STUDIO_PATH = '/api/omnivoice-kazakh';
+export const OMNI_LAB_PATH = '/api/omnivoice-lab';
+export type OmniEndpoint = typeof OMNI_STUDIO_PATH | typeof OMNI_LAB_PATH;
+export function isOmniStudioEnabled(value:unknown){
+  if(!value||typeof value!=='object')return false;
+  const status=value as Record<string,unknown>;
+  return status.enabled===true&&status.dedicated===true
+    &&status.model===lock.models.kazakh.id&&status.revision===lock.models.kazakh.revision;
+}
 export const SLOT_KEYS = ['gender','age','pitch','pace','timbre','quality'] as const;
 export type VoiceDesign = Record<typeof SLOT_KEYS[number], string>;
 export type OmniModel = 'legacy' | 'base' | 'kazakh';

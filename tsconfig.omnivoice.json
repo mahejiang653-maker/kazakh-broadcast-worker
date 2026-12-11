@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {"incremental": false, "target": "ES2022", "types": ["node", "vite/client"]},
-  "include": ["app/lib/omnivoice-lab.ts", "app/lib/omnivoice-job.ts", "app/components/OmniVoiceKazakhLab.tsx", "worker/omnivoice-lab.ts"]
+  "include": ["app/lib/omnivoice-lab.ts", "app/lib/omnivoice-job.ts", "app/components/OmniVoiceKazakhLab.tsx", "app/components/OmniVoiceStudio.tsx", "worker/omnivoice-lab.ts"]
 }

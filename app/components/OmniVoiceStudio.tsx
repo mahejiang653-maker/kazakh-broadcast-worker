@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import OmniVoiceKazakhLab from "./OmniVoiceKazakhLab";
+import { isOmniStudioEnabled, OMNI_STUDIO_PATH } from "../lib/omnivoice-lab";
 
 const MAX_CHARACTERS = 1200;
 const DEFAULT_TEXT =
@@ -81,6 +82,27 @@ function formatDuration(seconds: number) {
 }
 
 export default function OmniVoiceStudio({ sourceText }: { sourceText?: string }) {
+  const [replacement, setReplacement] = useState<boolean | null>(null);
+  useEffect(() => {
+    const probe = new AbortController();
+    let live = true;
+    const timeout = window.setTimeout(() => probe.abort(), 3000);
+    fetch(OMNI_STUDIO_PATH, { cache: "no-store", signal: probe.signal })
+      .then(async (response) => response.ok && isOmniStudioEnabled(await response.json()))
+      .catch(() => false)
+      .then((enabled) => { if (live) setReplacement(enabled); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { live = false; window.clearTimeout(timeout); probe.abort(); };
+  }, []);
+  if (replacement === null) {
+    return <section className="hero" id="omnivoice" aria-busy="true"><h2>OmniVoice</h2><p>正在连接配音服务…</p></section>;
+  }
+  return replacement
+    ? <OmniVoiceKazakhLab sourceText={sourceText} studio />
+    : <LegacyOmniVoiceStudio sourceText={sourceText} />;
+}
+
+function LegacyOmniVoiceStudio({ sourceText }: { sourceText?: string }) {
   const [kazakhLab, setKazakhLab] = useState(false);
   const [text, setText] = useState(sourceText?.slice(0, MAX_CHARACTERS) || DEFAULT_TEXT);
   const [speed, setSpeed] = useState(1);

@@ -184,7 +184,7 @@ const ELEVEN_V3_DIRECTION_TAGS = [
 ] as const;
 
 
-type Engine = "edge" | "eleven" | "gemini" | "omnivoice" | "piper";
+type Engine = "edge" | "eleven" | "gemini" | "higgs" | "omnivoice" | "piper";
 type PresetId = (typeof PRESETS)[number]["id"];
 type EmotionAnalysisStatus = "idle" | "analyzing" | "completed" | "failed";
 type VoiceDirectorStatus = "idle" | "analyzing" | "completed" | "failed";
@@ -354,8 +354,8 @@ export default function Home() {
     "gemini-3.8-flash-tts",
   );
   const isGemini4Live = engine === "gemini" && geminiModel === LIVE_MODEL;
-  const characterCount = isGemini4Live ? scriptLength(text) : text.length;
-  const characterLimit = isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
+  const characterCount = engine === "higgs" ? Array.from(text.trim()).length : isGemini4Live ? scriptLength(text) : text.length;
+  const characterLimit = engine === "higgs" ? 6000 : isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
   const [geminiVoices, setGeminiVoices] = useState<GeminiVoice[]>([
     ...GEMINI_NAMED_MALE_VOICES,
   ]);
@@ -815,6 +815,7 @@ export default function Home() {
   }
 
   async function generateAudio() {
+    if (engine === "higgs") return; // M4 owns its own streaming synthesis lifecycle.
     const cleanText = text.trim();
     if (!cleanText) {
       setError("请先粘贴一段哈萨克语文本。");
@@ -1119,7 +1120,9 @@ export default function Home() {
               ? "高质量模式 · ElevenLabs v3"
               : engine === "gemini"
                 ? "M3 · 固定哈萨克男性主播"
-                : engine === "omnivoice"
+                : engine === "higgs"
+                  ? "M4 · Higgs TTS 3.1"
+                  : engine === "omnivoice"
                   ? "免费模式 2 · KazakhTTS-OmniVoice"
                   : "免费模式 3 · Piper Local"}
         </div>
@@ -1138,10 +1141,10 @@ export default function Home() {
             被听见。
           </h1>
           <p className="hero-description">
-            现在提供五套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live。
+            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live，M4 提供 Higgs TTS 3.1。
           </p>
           <div className="feature-row" aria-label="功能特点">
-            <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini</span>
+            <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini / Higgs</span>
             <span>Edge / v3 中哈自动混读</span>
             <span>三种模式均可调倍速</span>
             <span>ISSAI 式表达标签</span>
@@ -1525,6 +1528,16 @@ export default function Home() {
                 <span className="voice-copy">
                   <strong>M3 · 固定男性主播</strong>
                   <small>Gemini 3.8 TTS / Gemini 4 Live · 单主播 · 哈萨克语 WAV</small>
+                </span>
+                <span className="radio-mark" aria-hidden="true" />
+              </label>
+
+              <label className={`voice-option ${engine === "higgs" ? "selected" : ""}`}>
+                <input type="radio" name="engine" value="higgs" checked={engine === "higgs"} onChange={() => selectEngine("higgs")} />
+                <span className="voice-avatar">H</span>
+                <span className="voice-copy">
+                  <strong>M4 · Higgs TTS 3.1</strong>
+                  <small>哈萨克语 · 全文流式生成 · 声音克隆 · WAV · 无需访问密码</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -2093,6 +2106,8 @@ export default function Home() {
               </div>
               </>}
             </>
+          ) : engine === "higgs" ? (
+            <HiggsStudio sourceText={text} />
           ) : engine === "omnivoice" ? (
             <>
               <div className="broadcast-note" style={{ marginTop: 24 }}>
@@ -2143,7 +2158,7 @@ export default function Home() {
             </>
           )}
 
-          {engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
+          {engine !== "higgs" && engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
             <>
           {error ? (
             <div className="error-message" role="alert">
@@ -2376,13 +2391,12 @@ export default function Home() {
 
       <OmniVoiceStudio sourceText={text} />
       <PiperLocalStudio sourceText={text} />
-      <HiggsStudio sourceText={text} />
       <FishS21TestStudio sourceText={text} />
 
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>

@@ -1,5 +1,5 @@
-import {audioSummary,buildInstruct,decodeWav,jobFingerprint,joinOmniWavs,OMNI_LOCK,planOmniJob,sha256} from './omnivoice-lab';
-import type {OmniJobSpec,OmniReference,OmniChunk,OmniSettings,OmniModel,OmniTransport,VoiceDesign} from './omnivoice-lab';
+import {audioSummary,buildInstruct,decodeWav,jobFingerprint,joinOmniWavs,OMNI_LAB_PATH,OMNI_LOCK,planOmniJob,sha256} from './omnivoice-lab';
+import type {OmniEndpoint,OmniJobSpec,OmniReference,OmniChunk,OmniSettings,OmniModel,OmniTransport,VoiceDesign} from './omnivoice-lab';
 
 export type SegmentState={status:'pending'|'generating'|'complete'|'failed';attempts:number;error?:string;seconds?:number};
 export type OmniJobState={id:string;version:string;status:'running'|'complete'|'paused'|'waiting'|'failed';chunks:OmniChunk[];segments:SegmentState[];anchor?:OmniReference;updated:number};
@@ -11,7 +11,7 @@ export class OmniServiceWaitError extends Error{
 }
 const waitStatuses:Record<string,number>={
   'space-paused':503,'space-starting':503,'space-runtime-error':503,'space-unreachable':503,'space-revision-changed':409,
-  'dedicated-unconfigured':503,'model-access-unavailable':503,'gpu-busy':429,'submit-busy':429,
+  'dedicated-unconfigured':503,'model-access-unavailable':503,'studio-disabled':404,'gpu-busy':429,'submit-busy':429,
 };
 export function omniResponseError(data:unknown,status:number){
   const value=data as {error?:unknown;code?:unknown}|null;
@@ -103,9 +103,9 @@ export async function referencePayload(reference:OmniReference|null){
   const bytes=new Uint8Array(await reference.audio.arrayBuffer());let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return {audioBase64:btoa(raw),hash:reference.hash,text:reference.text,authorized:reference.authorized,source:reference.source};
 }
-export async function synthesizeOmniSegment(body:SegmentRequest,signal:AbortSignal){
+export async function synthesizeOmniSegment(body:SegmentRequest,signal:AbortSignal,endpoint:OmniEndpoint=OMNI_LAB_PATH){
   const reference=await referencePayload(body.reference);
-  const response=await fetch('/api/omnivoice-lab',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,reference}),signal});
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,reference}),signal});
   if(!response.ok)throw omniResponseError(await response.json().catch(()=>null),response.status);
   if(!response.headers.get('Content-Type')?.includes('audio/wav'))throw new Error('服务未返回 WAV 音频。');
   return response.blob();

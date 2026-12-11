@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,3 +20,18 @@ test("no credentials leaked and no automatic retry",async()=>{let calls=0;const 
 
 test("Cloudflare-compatible manual redirect never forwards credentials to redirect destinations",async()=>{let calls=0;const res=await handleHiggs(request({text,voice:"adam"}),env,async(url,init)=>{calls++;assert.equal(init.redirect,"manual");return new Response(null,{status:307,headers:{Location:"https://other.test/speech"}});});assert.equal(res.status,502);assert.equal((await res.json()).code,"BOSON_REDIRECT");assert.equal(calls,1);});
 test("transport diagnostics do not expose exception contents or secrets",async()=>{const res=await handleHiggs(request({text,voice:"adam"}),env,async()=>{throw new TypeError("Illegal invocation "+env.BOSON_API_KEY)});const data=await res.json();assert.equal(data.code,"BOSON_FETCH_BINDING");assert.equal(JSON.stringify(data).includes(env.BOSON_API_KEY),false);});
+
+test("M4 is an actual native engine selected in the main studio, not an experimental anchor",async()=>{
+  const page=await readFile("app/page.tsx","utf8"), studio=await readFile("app/components/HiggsStudio.tsx","utf8");
+  assert.match(page,/type Engine = [^;]+\x22higgs\x22/);
+  assert.match(page,/value="higgs" checked=\{engine === "higgs"\} onChange=\{\(\) => selectEngine\("higgs"\)\}/);
+  assert.match(page,/engine === "higgs" \? \(\s*<HiggsStudio sourceText=\{text\} \/>/);
+  assert.equal((page.match(/<HiggsStudio sourceText=\{text\} \/>/g)||[]).length,1);
+  assert.doesNotMatch(page,/href="#higgs-tts"/);
+  assert.match(page,/engine !== "higgs" && engine !== "omnivoice" && engine !== "piper"/);
+  assert.match(page,/characterLimit = engine === "higgs" \? 6000/);
+  assert.match(studio,/const text = sourceText;/);
+  assert.match(studio,/className="generate-button"/);
+  assert.match(studio,/download="qazaq-radio-m4.wav"/);
+  assert.doesNotMatch(studio,/载入主文稿|实验\)|（实验）|setText\(/);
+});

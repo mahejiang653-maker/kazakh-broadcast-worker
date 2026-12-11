@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'rolldown';
 import {createEvaluationStorage} from '../scripts/omnivoice-eval-store.mjs';
+import {verifyOmniCutover} from '../scripts/verify-omnivoice-cutover.mjs';
 const dir=await mkdtemp(join(tmpdir(),'omni-lab-'));
 let api={};
 let jobs={},gateway={};
@@ -19,6 +20,81 @@ for(const [path,name] of [['app/lib/omnivoice-job.ts','jobs'],['worker/omnivoice
   const loaded=await import(pathToFileURL(join(dir,`${name}.mjs`)));if(name==='jobs')jobs=loaded;else gateway=loaded;
 }
 test.after(()=>rm(dir,{recursive:true,force:true}));
+const productionUrl='https://worker.test/api/omnivoice-kazakh';
+const dedicatedEnv={OMNIVOICE_SERVICE_URL:'https://omni-backend.test',OMNIVOICE_SERVICE_TOKEN:'fixture-token\n'};
+const studioEnv={...dedicatedEnv,OMNIVOICE_KAZAKH_STUDIO_ENABLED:'true'};
+function agreedProbe(overrides={}){
+  return {model:'kazakh',transport:'dedicated',mode:'design',text:'Қайырлы таң, тораптастар.',
+    voice:api.NEWS_VOICES[0].voice,settings:{steps:16,guidance:2,speed:1,denoise:true,seed:83},usage:'noncommercial-research',...overrides};
+}
+function fakeWav(){
+  return api.encodeWav(Float32Array.from({length:28800},(_,i)=>0.12*Math.sin(i*Math.PI/60)));
+}
+test('the native OmniVoice switch remains off without its own flag or dedicated configuration',async t=>{
+  const upstream=t.mock.method(globalThis,'fetch',()=>{throw new Error('no upstream calls allowed');});
+  const probe=()=>new Request(productionUrl);
+  const disabled=await gateway.handleOmniLab(probe(),{...dedicatedEnv,OMNIVOICE_KAZAKH_LAB_ENABLED:'true'},true);
+  assert.equal(disabled.status,404);
+  assert.equal(api.isOmniStudioEnabled(await disabled.json()),false);
+  const unconfigured=await gateway.handleOmniLab(probe(),{OMNIVOICE_KAZAKH_STUDIO_ENABLED:'true'},true);
+  assert.equal(unconfigured.status,503);
+  assert.equal(api.isOmniStudioEnabled(await unconfigured.json()),false);
+  const enabled=await gateway.handleOmniLab(probe(),studioEnv,true);
+  assert.equal(api.isOmniStudioEnabled(await enabled.json()),true);
+  assert.equal(upstream.mock.callCount(),0);
+});
+test('native studio never sends public or substitute model requests and only returns the pinned WAV',async t=>{
+  const target=api.OMNI_LOCK.models.kazakh;
+  let revision=api.OMNI_LOCK.models.base.revision;
+  const upstream=t.mock.method(globalThis,'fetch',async (url,request)=>{
+    assert.equal(url,'https://omni-backend.test/v1/synthesize');
+    assert.equal(request.headers.Authorization,'Bearer fixture-token');
+    const data=JSON.parse(request.body);
+    assert.equal(data.model,'kazakh');
+    assert.equal(data.revision,target.revision);
+    assert.equal(data.instruct,api.NEWS_VOICES[0].instruct);
+    return new Response(fakeWav(),{headers:{'Content-Type':'audio/wav','X-Omni-Revision':revision}});
+  });
+  const post=(body)=>gateway.handleOmniLab(new Request(productionUrl,{method:'POST',body:JSON.stringify(body)}),studioEnv,true);
+  assert.equal((await post(agreedProbe({model:'legacy'}))).status,400);
+  assert.equal((await post(agreedProbe({transport:'shared'}))).status,400);
+  assert.equal((await post(agreedProbe({usage:null}))).status,403);
+  assert.equal(upstream.mock.callCount(),0);
+  assert.equal((await post(agreedProbe())).status,502);
+  revision=target.revision;
+  const generated=await post(agreedProbe());
+  assert.equal(generated.status,200);
+  assert.equal(generated.headers.get('X-Omni-Model'),target.id);
+  assert.equal(generated.headers.get('X-Omni-Revision'),target.revision);
+  assert.equal(generated.headers.get('X-Omni-Provenance'),'dedicated-pinned');
+  assert.ok(api.decodeWav(await generated.arrayBuffer()).samples.length>24000);
+});
+test('production release requires approved hosting and fresh non-silent audio from the exact weights',async()=>{
+  const target=api.OMNI_LOCK.models.kazakh;
+  let meta={version:api.OMNI_LOCK.version,modelRevisions:{kazakh:target.revision},noncommercialConfirmed:false,authorizationConfigured:true};
+  let cache='false';
+  let synthesisCalls=0;
+  let audio=fakeWav();
+  const probe=async (url,init)=>{
+    assert.equal(init.redirect,'error');
+    assert.equal(init.headers.Authorization,'Bearer fixture-token');
+    if(url.endsWith('/health'))return Response.json(meta);
+    assert.equal(url,'https://omni-backend.test/v1/synthesize');
+    synthesisCalls++;
+    assert.equal(JSON.parse(init.body).revision,target.revision);
+    return new Response(audio,{headers:{'X-Omni-Revision':target.revision,'X-Omni-Cache':cache}});
+  };
+  await assert.rejects(verifyOmniCutover({},probe),/not configured/);
+  await assert.rejects(verifyOmniCutover(dedicatedEnv,probe),/confirm noncommercial/);
+  assert.equal(synthesisCalls,0);
+  meta={...meta,noncommercialConfirmed:true};
+  assert.deepEqual(await verifyOmniCutover(dedicatedEnv,probe),{model:target.id,revision:target.revision,seconds:1.2});
+  cache='true';
+  await assert.rejects(verifyOmniCutover(dedicatedEnv,probe),/fresh WAV/);
+  cache='false';
+  audio=api.encodeWav(new Float32Array(28800));
+  await assert.rejects(verifyOmniCutover(dedicatedEnv,probe),/mostly silent/);
+});
 const expected=[
  'male, middle-aged, low pitch, moderate, dark, clear',
  'male, young adult, moderate pitch, moderate, moderate, clear',
