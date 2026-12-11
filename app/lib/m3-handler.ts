@@ -190,6 +190,9 @@ export async function handleM3Request(request: Request, suppliedApiKey: string, 
     return jsonError(`文本不能超过 ${MAX_CHARACTERS} 个字符。`, 400);
   }
 
+  if (body.model === "gemini-4-live" || body.model === "models/gemini-4-live") {
+    return jsonError("请使用 M3 的 Gemini 4 Live 生成入口。", 400);
+  }
   const requestedModel =
     typeof body.model === "string" && ALLOWED_MODELS.has(body.model)
       ? body.model

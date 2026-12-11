@@ -1112,3 +1112,28 @@ footer a:hover { text-decoration: underline; }
     animation-duration: 0.001ms !important;
   }
 }
+.gemini-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 0 16px;
+}
+.gemini-live-grid :is(input, select, textarea) {
+  background: var(--paper, #f6f8f5);
+  border: 1px solid var(--line, #d6ded5);
+  border-radius: 8px;
+  box-sizing: border-box;
+  color: inherit;
+  display: block;
+  font: inherit;
+  margin-top: 6px;
+  min-height: 42px;
+  padding: 8px 10px;
+  width: 100%;
+}
+.gemini-live-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; }
+.gemini-live-actions :disabled { cursor: default; opacity: 0.5; }
+.gemini-live-status p { margin: 8px 0; }
+.gemini-live-status [role="alert"] { color: var(--danger, #992d36); }
+.gemini-live-segments { margin: 12px 0; }
+.gemini-live-segments > .text-action { min-height: 40px; padding: 6px 12px; font-size: 13px; }
+.gemini-live-segments textarea { min-height: 128px; resize: vertical; }

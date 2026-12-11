@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import OmniVoiceStudio from "./components/OmniVoiceStudio";
 import PiperLocalStudio from "./components/PiperLocalStudio";
 import FishS21TestStudio from "./components/FishS21TestStudio";
+import HiggsStudio from "./components/HiggsStudio";
+import M3Gemini4Live from "./components/M3Gemini4Live";
+import { LIVE_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength } from "./lib/gemini4-live-protocol.mjs";
 import { M3LivePreview, M3LiveError, receiveM3LiveAudio, type M3LiveTimings } from "./lib/m3-live-client";
 import { M3_VERSION, prepareM3Text, type M3TextMode, type M3DiagnosticMode } from "./lib/m3-script";
 import { auditM3Transcript, type M3TranscriptAudit } from "./lib/m3-transcript-audit";
@@ -75,6 +78,11 @@ const GEMINI_MODELS = [
     id: "gemini-3.8-flash-lite-tts",
     name: "Gemini 3.8 Flash-Lite TTS",
     note: "15,000 字符 · 强制整篇一次请求 · 不分段",
+  },
+  {
+    id: LIVE_MODEL,
+    name: "Gemini 4 Live",
+    note: "5,000 字符 · 整篇或同一会话分段",
   },
 ] as const;
 
@@ -345,6 +353,9 @@ export default function Home() {
   const [geminiModel, setGeminiModel] = useState<(typeof GEMINI_MODELS)[number]["id"]>(
     "gemini-3.8-flash-tts",
   );
+  const isGemini4Live = engine === "gemini" && geminiModel === LIVE_MODEL;
+  const characterCount = isGemini4Live ? scriptLength(text) : text.length;
+  const characterLimit = isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
   const [geminiVoices, setGeminiVoices] = useState<GeminiVoice[]>([
     ...GEMINI_NAMED_MALE_VOICES,
   ]);
@@ -1127,7 +1138,7 @@ export default function Home() {
             被听见。
           </h1>
           <p className="hero-description">
-            现在提供五套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，新增 M3 固定哈萨克男性主播。M3 基于 Gemini 3.8 TTS，整篇优先连续生成，长稿使用固定播报约束与声学异常筛查。
+            现在提供五套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live。
           </p>
           <div className="feature-row" aria-label="功能特点">
             <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini</span>
@@ -1445,7 +1456,7 @@ export default function Home() {
                   </div>
                 </>
               ) : null}
-              {engine === "gemini" ? (
+              {engine === "gemini" && !isGemini4Live ? (
                 <div
                   className="broadcast-note"
                   style={{ margin: "12px 17px 0" }}
@@ -1459,9 +1470,9 @@ export default function Home() {
                 </div>
               ) : null}
               <div className="textarea-footer" id="character-count">
-                <span>{wordCount ? `${wordCount} 个词 · ${formatDuration(estimatedDuration)}` : "等待输入"}</span>
-                <span className={text.length > MAX_CHARACTERS * 0.9 ? "near-limit" : ""}>
-                  {text.length.toLocaleString("zh-CN")} / {MAX_CHARACTERS.toLocaleString("zh-CN")}
+                <span>{wordCount ? `${wordCount} 个词${isGemini4Live ? "" : " · " + formatDuration(estimatedDuration)}` : "等待输入"}</span>
+                <span className={characterCount > characterLimit * 0.9 ? "near-limit" : ""}>
+                  {characterCount.toLocaleString("zh-CN")} / {characterLimit.toLocaleString("zh-CN")}
                 </span>
               </div>
             </div>
@@ -1513,7 +1524,7 @@ export default function Home() {
                 <span className="voice-avatar">G</span>
                 <span className="voice-copy">
                   <strong>M3 · 固定男性主播</strong>
-                  <small>Gemini 3.8 TTS · 单主播 · 开头到第十三条及结尾全程同一人 · 长稿连续</small>
+                  <small>Gemini 3.8 TTS / Gemini 4 Live · 单主播 · 哈萨克语 WAV</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -1874,6 +1885,9 @@ export default function Home() {
                 </div>
               </fieldset>
 
+              {isGemini4Live ? (
+                <M3Gemini4Live sourceText={text} />
+              ) : <>
               <div
                 className="broadcast-note"
                 style={{ marginTop: 12, borderColor: geminiConfigured === false ? "#f1b5ae" : undefined }}
@@ -2077,6 +2091,7 @@ export default function Home() {
                   <p>整篇只调用 Google 一次。先检查每批音频再允许试听；遇到持续高频异常会暂停试听并保留原始诊断音频。微弱讲话不会按静音删除，只有确认的数字静音可缩短。声学检查不能代替全文逐字核对，也不能保证模型始终保持同一声线。</p>
                 </div>
               </div>
+              </>}
             </>
           ) : engine === "omnivoice" ? (
             <>
@@ -2128,7 +2143,7 @@ export default function Home() {
             </>
           )}
 
-          {engine !== "omnivoice" && engine !== "piper" ? (
+          {engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
             <>
           {error ? (
             <div className="error-message" role="alert">
@@ -2361,12 +2376,13 @@ export default function Home() {
 
       <OmniVoiceStudio sourceText={text} />
       <PiperLocalStudio sourceText={text} />
+      <HiggsStudio sourceText={text} />
       <FishS21TestStudio sourceText={text} />
 
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · AI 高质量模式使用 Gemini 3.8 TTS · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>
