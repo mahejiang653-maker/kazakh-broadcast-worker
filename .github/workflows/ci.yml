@@ -60,9 +60,16 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Deploy to Cloudflare Workers
-        run: npm run deploy
+      - name: Verify fresh audio before enabling OmniVoice Kazakh
+        if: vars.OMNIVOICE_KAZAKH_STUDIO_ENABLED == 'true'
+        run: node scripts/verify-omnivoice-cutover.mjs
         env:
+          OMNIVOICE_SERVICE_URL: ${{ secrets.OMNIVOICE_SERVICE_URL }}
+          OMNIVOICE_SERVICE_TOKEN: ${{ secrets.OMNIVOICE_SERVICE_TOKEN }}
+      - name: Deploy to Cloudflare Workers
+        run: npm run deploy -- --var "OMNIVOICE_KAZAKH_STUDIO_ENABLED:$OMNI_STUDIO_ENABLED"
+        env:
+          OMNI_STUDIO_ENABLED: ${{ vars.OMNIVOICE_KAZAKH_STUDIO_ENABLED == 'true' && 'true' || 'false' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 

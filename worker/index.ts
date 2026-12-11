@@ -5,6 +5,8 @@ import { fishStatus, handleFishTest } from "./fish-test";
 import { independentFishStatus, handleIndependentFishTest } from "./fish-independent-test";
 import { LIVE_PATH } from "../app/lib/gemini4-live-protocol.mjs";
 import { guardLiveRequest, liveStatus, type GeminiLiveEnv } from "./gemini4-live";
+import { handleOmniLab } from "./omnivoice-lab";
+import { OMNI_LAB_PATH, OMNI_STUDIO_PATH } from "../app/lib/omnivoice-lab";
 export { M3RegionalSession } from "./m3-regional-session";
 
 type M3Namespace = {
@@ -35,6 +37,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/api/higgs-status" && request.method === "GET") return withM2IsolationHeaders(higgsStatus(env as unknown as HiggsEnv));
     if (url.pathname === "/api/higgs-tts" || url.pathname === "/api/higgs-voice") return withM2IsolationHeaders(await handleHiggs(request, env as unknown as HiggsEnv));
+    if (url.pathname === OMNI_LAB_PATH || url.pathname === OMNI_STUDIO_PATH) {
+      return withM2IsolationHeaders(await handleOmniLab(request, env, url.pathname === OMNI_STUDIO_PATH));
+    }
     if (url.pathname === "/api/fish-independent-status" && request.method === "GET") return withM2IsolationHeaders(independentFishStatus(env));
     if (url.pathname === "/api/fish-independent-test" && request.method === "POST") return withM2IsolationHeaders(await handleIndependentFishTest(request, env));
     if (url.pathname === "/api/fish-s21-status" && request.method === "GET") return withM2IsolationHeaders(fishStatus(env));
