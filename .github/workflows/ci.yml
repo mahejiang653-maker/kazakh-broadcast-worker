@@ -69,7 +69,8 @@ jobs:
       - name: Deploy to Cloudflare Workers
         run: npm run deploy -- --var "OMNIVOICE_KAZAKH_STUDIO_ENABLED:$OMNI_STUDIO_ENABLED"
         env:
-          OMNI_STUDIO_ENABLED: ${{ vars.OMNIVOICE_KAZAKH_STUDIO_ENABLED == 'true' && 'true' || 'false' }}
+          # shared = vetted public Space; true = dedicated only; false = original studio.
+          OMNI_STUDIO_ENABLED: ${{ vars.OMNIVOICE_KAZAKH_STUDIO_ENABLED || 'shared' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 

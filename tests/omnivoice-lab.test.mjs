@@ -291,7 +291,7 @@ test('a Space startup failure is reported before any reference upload or synthes
   const calls=[];t.mock.method(globalThis,'fetch',async url=>{
     calls.push(String(url));
     if(!String(url).startsWith('https://huggingface.co/api/spaces/'))throw new Error('unexpected synthesis request');
-    return Response.json({sha:'9bc7cac5898b50c46bae0ec3382be075539fc868',runtime:{stage:'RUNTIME_ERROR',errorMessage:'internal diagnostics'}});
+    return Response.json({sha:api.OMNI_LOCK.models.kazakh.spaceRevision,runtime:{stage:'RUNTIME_ERROR',errorMessage:'internal diagnostics'}});
   });
   const env={OMNIVOICE_KAZAKH_LAB_ENABLED:'true'},url='https://example.test/api/omnivoice-lab';
   const status=await gateway.handleOmniLab(new Request(url+'?model=kazakh'),env);
@@ -302,4 +302,70 @@ test('a Space startup failure is reported before any reference upload or synthes
   const response=await gateway.handleOmniLab(new Request(url,{method:'POST',body:JSON.stringify(body)}),env);
   assert.equal(response.status,503);assert.equal((await response.json()).code,'space-runtime-error');
   assert.equal(calls.length,1,'GET and preflight reuse the same short-lived status');
+});
+
+const sharedEnv={OMNIVOICE_KAZAKH_STUDIO_ENABLED:'shared'};
+const tri=api.OMNI_LOCK.models.kazakh;
+function sharedProbe(extra={}){
+  return agreedProbe({transport:'shared',sharedConsent:true,spaceRevision:tri.spaceRevision,
+    settings:{steps:32,guidance:2,speed:1,denoise:true,seed:null},...extra});
+}
+function sharedPost(body){
+  return new Request(productionUrl,{method:'POST',body:JSON.stringify(body)});
+}
+test('shared rollout never sends manuscripts without consent, or to a changed model, Space or transport',async t=>{
+  const studio=await import(pathToFileURL(join(dir,'gateway.mjs'))+'?changed');
+  const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({
+    models:['k2-fsa/OmniVoice'],sha:tri.spaceRevision,runtime:{stage:'RUNNING',sha:tri.spaceRevision}}));
+  const get=await studio.handleOmniLab(new Request(productionUrl),sharedEnv,true);
+  const status=await get.json();
+  assert.equal(api.studioTransport(status),'shared');
+  assert.equal(api.studioTransport({...status,spaceRevision:'other'}),null);
+  assert.equal(status.revision,undefined);
+  assert.equal(status.modelRevisionAttested,false);
+  for(const [delta,code] of [[{sharedConsent:false},403],[{usage:null},403],[{spaceRevision:'other'},409],[{model:'legacy'},400],[{transport:'dedicated'},400]]){
+    assert.equal((await studio.handleOmniLab(sharedPost(sharedProbe(delta)),sharedEnv,true)).status,code);
+  }
+  assert.equal(mock.mock.callCount(),0);
+  assert.equal((await studio.handleOmniLab(sharedPost(sharedProbe()),sharedEnv,true)).status,409);
+  assert.equal(mock.mock.callCount(),1);
+});
+test('ZeroGPU refusal preserves the retry budget; a resumed shared job only uploads its original anchor',async t=>{
+  const studio=await import(pathToFileURL(join(dir,'gateway.mjs'))+'?runs');
+  const cache=new Map(),store={get:async k=>cache.get(k),put:async(k,v)=>cache.set(k,structuredClone(v))};
+  const results=[],uploads=[],event='1234567890abc';
+  const url=tri.baseUrl+'/gradio_api/file=/tmp/gradio/mock/audio.wav';
+  const ref='/tmp/gradio/'+'3'.repeat(64)+'/reference.wav';
+  t.mock.method(globalThis,'fetch',async (path,init)=>{
+    if(path===productionUrl)return studio.handleOmniLab(new Request(path,init),sharedEnv,true);
+    if(path==='https://huggingface.co/api/spaces/'+tri.space)return Response.json({
+      models:[tri.id],sha:tri.spaceRevision,runtime:{stage:'RUNNING',sha:tri.spaceRevision}});
+    if(path===tri.baseUrl+'/gradio_api/upload'){
+      uploads.push(await api.sha256(await init.body.get('files').arrayBuffer()));return Response.json([ref]);
+    }
+    if(path===tri.baseUrl+'/gradio_api/queue/join'){
+      results.push(JSON.parse(init.body));return Response.json({event_id:event});
+    }
+    if(path.startsWith(tri.baseUrl+'/gradio_api/queue/data?')){
+      const success=results.length!==2;
+      const output=success?{data:[{url},'Done.']}:{title:'ZeroGPU quota exceeded',error:'You have exceeded your ZeroGPU runs limit.'};
+      const data=JSON.stringify({event_id:event,msg:'process_completed',success,output});
+      return new Response('data: {"msg":"process_starts"}\n\ndata: '+data+'\n\n');
+    }
+    if(path===url)return new Response(fakeAudio());
+    throw new Error('Unexpected request: '+path);
+  });
+  const spec={...sharedProbe(),text:'Бірінші. Бүгін Құлжа қаласында күн ашық.\n\nЕкінші. Келесі хабар осында берілді.',
+    strategy:'semantic',targetSeconds:30,reference:null,anchorDesign:true};
+  const run=()=>jobs.runOmniJob(spec,store,(body,signal)=>jobs.synthesizeOmniSegment(body,signal,productionUrl,true),undefined,new AbortController().signal);
+  await assert.rejects(run(),error=>error instanceof jobs.OmniServiceWaitError&&error.code==='space-quota');
+  const state=await jobs.readOmniJobState(spec,store);
+  assert.equal(state.status,'waiting');
+  assert.deepEqual(state.segments.map(s=>s.attempts),[1,0]);
+  assert.ok((await run()).audio.size>1000);
+  assert.deepEqual(results.map(r=>r.fn_index),[4,1,1]);
+  assert.deepEqual(results[0].data,[state.chunks[0].text,...expected[0].split(', '),'Kazakh']);
+  assert.deepEqual(uploads,[state.anchor.hash,state.anchor.hash]);
+  assert.equal(results[2].data[3],state.chunks[0].text);
+  assert.equal(results[2].data[4],expected[0]);
 });

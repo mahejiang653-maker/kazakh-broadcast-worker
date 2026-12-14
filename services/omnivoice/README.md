@@ -3,7 +3,9 @@
 This is an adapter for an existing GPU machine, not a GPU provisioning script.
 The original `/api/omnivoice` remains available for rollback. The experimental
 gateway `/api/omnivoice-lab` requires `OMNIVOICE_KAZAKH_LAB_ENABLED=true`.
-The separate production gateway `/api/omnivoice-kazakh` is off by default.
+The production gateway `/api/omnivoice-kazakh` has separate shared, dedicated
+and disabled modes. The production workflow selects the shared Space unless
+an operator explicitly selects the legacy or dedicated mode.
 
 ## Reviewed identities
 
@@ -16,8 +18,10 @@ has been checked; GPU execution of this dedicated image still needs a GPU host.
 - Existing site checkpoint: `shyngys879/KazakhTTS-OmniVoice`, revision
   `a2de2fba9c80c3ff88d59b6c9c3f7f2b2b40377d`. Its public Demo was PAUSED at
   inspection. This is a finetune, not the generic k2-fsa checkpoint.
-- Requested finetune: `ai4kazakh/omnivoice-kazakh`, revision
-  `fe745024f72c80d17f7a5d40422b56140d5ef22e`.
+- AI4Kazakh's replacement for the retired Kazakh URL: `ai4kazakh/omnivoice-kk-ru-en`,
+  revision `b3a6e722de92e02c2b57766a59b4988abe435dec`. This is a **different**
+  trilingual checkpoint. Keep language set to Kazakh; do not mix earlier
+  Kazakh-only samples with its evaluations.
 - Generic extra control: `k2-fsa/OmniVoice`, revision
   `3fc979d1cd72492cd679c5ac2611e0d7ac047ba1`. Never report this as the site's
   existing checkpoint in an A/B result.
@@ -33,7 +37,7 @@ the user's Xinjiang Kazakh terminology and spelling.
 ## License and access gate
 
 The model card specifies **CC BY-NC 4.0** and gated weight access:
-<https://huggingface.co/ai4kazakh/omnivoice-kazakh>.
+<https://huggingface.co/ai4kazakh/omnivoice-kk-ru-en>.
 Do not accept the Hugging Face conditions on another person's behalf. An account
 that already has approved access must supply `HF_TOKEN` to the GPU host securely.
 This token is never sent to the browser or to the Cloudflare lab response.
@@ -41,7 +45,16 @@ This token is never sent to the browser or to the Cloudflare lab response.
 The dataset card <https://huggingface.co/datasets/NCSpeech/YO-CPT-kk> says its
 annotations/compilation are CC BY 4.0, while source-recording rights remain with
 their creators. A noncommercial model license does not clear all source rights.
-Commercial deployment is not approved by this integration.
+The trilingual card also identifies [YO-CPT-ru](https://huggingface.co/datasets/NCSpeech/YO-CPT-ru)
+(CC BY 4.0 compilation and annotations, source rights retained), English
+distillation from [KazParC](https://huggingface.co/datasets/issai/kazparc)
+(gated, no explicit license in the public metadata) and multi-speaker event
+examples. This integration neither downloads nor redistributes those corpora.
+Commercial deployment is not approved by this integration. Credit AI4Kazakh
+and link [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/);
+indicate stitching/level adjustments when publishing. The
+[Space terms](https://huggingface.co/spaces/CCRss/omnivoice-kazakh/blob/main/README.md)
+apply to shared output too.
 
 Before loading Kazakh weights, the service requires both an operator-set
 `OMNIVOICE_NONCOMMERCIAL_CONFIRMED=true` and a request marked
@@ -180,25 +193,29 @@ the actual successful and blocked cases separately.
 
 ## Production switch and rollback
 
-Preview deployments use the separate `kazakh-broadcast-worker-omnivoice-lab`
-Worker. The original OmniVoice panel stays in place when the production switch is
-off or the production Worker lacks the service binding.
+The lab Worker and main CI publish with `OMNIVOICE_KAZAKH_STUDIO_ENABLED=shared`
+by default. The separate lab route stays off in production. The Worker accepts
+only the explicit mode selected at deployment; it never silently downgrades a
+dedicated request to a public one. No mode loads a checkpoint on Workers.
 
-1. Confirm the deployment is within the model's noncommercial license and use an
-   existing backend with approved access to the pinned YO-CPT-kk weights.
-2. Configure `OMNIVOICE_SERVICE_URL` and `OMNIVOICE_SERVICE_TOKEN` as production
-   Worker secrets, and use the same values in the corresponding repository
-   Actions secrets for the release check. Set credentials on the host using its
-   secret store. The backend's `OMNIVOICE_NONCOMMERCIAL_CONFIRMED` flag must
-   reflect the actual approved use.
-3. Set Actions variable `OMNIVOICE_KAZAKH_STUDIO_ENABLED=true` for the release.
-   The main-branch workflow runs `node scripts/verify-omnivoice-cutover.mjs`
-   **before** publishing: it checks the authorized backend and requires a fresh,
-   non-silent PCM WAV carrying the exact model revision. If access, configuration,
-   or synthesis fails, the workflow stops before publishing.
-4. The enabled homepage mounts the Kazakh form at the original `#omnivoice`
-   section. This route accepts only the pinned Kazakh checkpoint via the
-   dedicated service. It never uses a public Space for a production segment.
-5. To roll back, set the Actions variable to `false` and deploy the same code
-   again, or restore the previous Worker version through the normal release
-   controls. The original panel and route do not require a data migration.
+- **shared**: the native form discloses the CCRss Space before submitting any
+  text or audio. The Worker verifies the remote model declaration and both Space
+  SHAs, not the weight bytes. The API only reports a Space revision. This version
+  uses Gradio SSE v3, queue IDs 4/5 (tts/clone) and 3/1 (custom settings or
+  synthetic anchors). Confirm the IDs and six slots in /config whenever the
+  Space changes. ZeroGPU quota refusals become HTTP 429 `space-quota`, without
+  spending a segment attempt. No user credentials, paid credits or GPU rentals
+  are used. Ready means the Space is running, not that there is free quota.
+  Before promoting a new version, exercise the isolated Worker with a fictional
+  Kazakh sentence and verify non-silent 24 kHz mono audio. Do not claim an
+  exact weight revision, fixed seeds or persistent prompt caching in this mode.
+- **true**: dedicated only. Supply `OMNIVOICE_SERVICE_URL` and
+  `OMNIVOICE_SERVICE_TOKEN` in both Worker and repository Actions secrets.
+  An approved host must have access to the pinned weights and confirm
+  noncommercial use. Main CI runs `node scripts/verify-omnivoice-cutover.mjs`
+  before publishing, requiring fresh non-silent audio from the pinned revision.
+  Missing service credentials never send data to a public service.
+- **false**: set this repository Actions variable and redeploy to restore the
+  old panel globally. Alternatively roll back the Worker version. Individual
+  visitors can switch to the legacy panel and back without redeployment.
+  The old public Space may be paused independently of this site.

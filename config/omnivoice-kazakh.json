@@ -5,7 +5,7 @@
   "models": {
     "legacy": {"id": "shyngys879/KazakhTTS-OmniVoice", "revision": "a2de2fba9c80c3ff88d59b6c9c3f7f2b2b40377d", "license": "not-stated-in-model-metadata", "space": "shyngys879/KazakhTTS-OmniVoice-Demo", "spaceRevision": "0bbdb229a6fe88b3c17ad2706100c66832e81d75", "baseUrl": "https://shyngys879-kazakhtts-omnivoice-demo.hf.space"},
     "base": {"id": "k2-fsa/OmniVoice", "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1", "license": "Apache-2.0", "space": "k2-fsa/OmniVoice", "spaceRevision": "64deef91cf1f7bfdfc97ff07502b4cd47a0e361e", "baseUrl": "https://k2-fsa-omnivoice.hf.space"},
-    "kazakh": {"id": "ai4kazakh/omnivoice-kazakh", "revision": "fe745024f72c80d17f7a5d40422b56140d5ef22e", "license": "CC-BY-NC-4.0", "gated": true, "space": "CCRss/omnivoice-kazakh", "spaceRevision": "9bc7cac5898b50c46bae0ec3382be075539fc868", "baseUrl": "https://ccrss-omnivoice-kazakh.hf.space"}
+    "kazakh": {"id": "ai4kazakh/omnivoice-kk-ru-en", "revision": "b3a6e722de92e02c2b57766a59b4988abe435dec", "license": "CC-BY-NC-4.0", "gated": true, "space": "CCRss/omnivoice-kazakh", "spaceRevision": "1272dd35a93ee88ffac2c33170cff64e5a07d59c", "baseUrl": "https://ccrss-omnivoice-kazakh.hf.space"}
   },
   "dataset": {"id": "NCSpeech/YO-CPT-kk", "revision": "a8c2d1a23de45c271d1ce5d458416f6bf11dd913", "annotationsLicense": "CC-BY-4.0", "recordingsLicense": "rights remain with original owners"},
   "slots": {

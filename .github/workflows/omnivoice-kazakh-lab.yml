@@ -29,7 +29,7 @@ jobs:
       - run: npx tsc -p tsconfig.omnivoice.json --noEmit --pretty false
       - run: npm run build
       - name: Deploy this branch to a separate lab Worker only
-        run: npx wrangler deploy --name kazakh-broadcast-worker-omnivoice-lab --var OMNIVOICE_KAZAKH_LAB_ENABLED:true
+        run: npx wrangler deploy --name kazakh-broadcast-worker-omnivoice-lab --var OMNIVOICE_KAZAKH_LAB_ENABLED:true --var OMNIVOICE_KAZAKH_STUDIO_ENABLED:shared
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

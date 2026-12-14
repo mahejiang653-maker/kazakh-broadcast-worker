@@ -58,7 +58,7 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(len(loads),1)
             self.assertEqual(model.prompts,1)
             self.assertIs(model.calls[0]['voice_clone_prompt'],model.calls[1]['voice_clone_prompt'])
-            self.assertEqual(third.metrics['modelRevision'],'fe745024f72c80d17f7a5d40422b56140d5ef22e')
+            self.assertEqual(third.metrics['modelRevision'],'b3a6e722de92e02c2b57766a59b4988abe435dec')
     def test_licence_and_reference_authorization_fail_before_loading_weights(self):
         self.required('VoiceEngine');loads=[]
         with tempfile.TemporaryDirectory() as folder:

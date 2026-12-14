@@ -11,7 +11,7 @@ export class OmniServiceWaitError extends Error{
 }
 const waitStatuses:Record<string,number>={
   'space-paused':503,'space-starting':503,'space-runtime-error':503,'space-unreachable':503,'space-revision-changed':409,
-  'dedicated-unconfigured':503,'model-access-unavailable':503,'studio-disabled':404,'gpu-busy':429,'submit-busy':429,
+  'dedicated-unconfigured':503,'model-access-unavailable':503,'studio-disabled':404,'gpu-busy':429,'submit-busy':429,'space-quota':429,
 };
 export function omniResponseError(data:unknown,status:number){
   const value=data as {error?:unknown;code?:unknown}|null;
@@ -103,10 +103,17 @@ export async function referencePayload(reference:OmniReference|null){
   const bytes=new Uint8Array(await reference.audio.arrayBuffer());let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return {audioBase64:btoa(raw),hash:reference.hash,text:reference.text,authorized:reference.authorized,source:reference.source};
 }
-export async function synthesizeOmniSegment(body:SegmentRequest,signal:AbortSignal,endpoint:OmniEndpoint=OMNI_LAB_PATH){
+export async function synthesizeOmniSegment(body:SegmentRequest,signal:AbortSignal,endpoint:OmniEndpoint=OMNI_LAB_PATH,sharedConsent=false){
   const reference=await referencePayload(body.reference);
-  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,reference}),signal});
+  const consent=body.transport==='shared'&&body.model==='kazakh'?{sharedConsent,spaceRevision:OMNI_LOCK.models.kazakh.spaceRevision}:{};
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,reference,...consent}),signal});
   if(!response.ok)throw omniResponseError(await response.json().catch(()=>null),response.status);
   if(!response.headers.get('Content-Type')?.includes('audio/wav'))throw new Error('服务未返回 WAV 音频。');
+  if(body.model==='kazakh'){
+    const target=OMNI_LOCK.models.kazakh;
+    const version=body.transport==='shared'?response.headers.get('X-Omni-Space-Revision'):response.headers.get('X-Omni-Revision');
+    if(response.headers.get('X-Omni-Model')!==target.id||version!==(body.transport==='shared'?target.spaceRevision:target.revision))
+      throw new Error('模型或服务版本发生变化，请刷新页面后再生成。');
+  }
   return response.blob();
 }

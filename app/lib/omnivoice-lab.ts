@@ -4,12 +4,16 @@ export const OMNI_LOCK = lock;
 export const OMNI_STUDIO_PATH = '/api/omnivoice-kazakh';
 export const OMNI_LAB_PATH = '/api/omnivoice-lab';
 export type OmniEndpoint = typeof OMNI_STUDIO_PATH | typeof OMNI_LAB_PATH;
-export function isOmniStudioEnabled(value:unknown){
-  if(!value||typeof value!=='object')return false;
-  const status=value as Record<string,unknown>;
-  return status.enabled===true&&status.dedicated===true
-    &&status.model===lock.models.kazakh.id&&status.revision===lock.models.kazakh.revision;
+export function studioTransport(value:unknown):OmniTransport|null {
+  if(!value||typeof value!=='object')return null;
+  const status=value as Record<string,unknown>,target=lock.models.kazakh;
+  if(status.enabled!==true||status.model!==target.id)return null;
+  if(status.dedicated===true&&status.revision===target.revision)return 'dedicated';
+  if(status.dedicated===false&&status.transport==='shared'&&status.spaceRevision===target.spaceRevision
+    &&status.space===target.space&&status.modelRevisionAttested===false)return 'shared';
+  return null;
 }
+export const isOmniStudioEnabled=(value:unknown)=>studioTransport(value)!==null;
 export const SLOT_KEYS = ['gender','age','pitch','pace','timbre','quality'] as const;
 export type VoiceDesign = Record<typeof SLOT_KEYS[number], string>;
 export type OmniModel = 'legacy' | 'base' | 'kazakh';
@@ -141,6 +145,7 @@ export async function sha256(value:string|ArrayBuffer){
 }
 export async function jobFingerprint(spec:OmniJobSpec){
   return sha256(JSON.stringify({version:lock.version,model:spec.model,revision:lock.models[spec.model].revision,tokenizer:lock.tokenizer.revision,
+    ...(spec.model==='kazakh'&&spec.transport==='shared'?{spaceRevision:lock.models.kazakh.spaceRevision}:{}),
     text:spec.text,voice:buildInstruct(spec.voice),settings:spec.settings,mode:spec.mode,transport:spec.transport,
     strategy:spec.strategy,targetSeconds:spec.targetSeconds,anchorDesign:spec.anchorDesign,...(spec.plannerVersion?{plannerVersion:spec.plannerVersion}:{}),
     reference:spec.reference?{hash:spec.reference.hash,text:spec.reference.text,authorized:spec.reference.authorized}:null}));

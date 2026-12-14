@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import OmniVoiceKazakhLab from "./OmniVoiceKazakhLab";
-import { isOmniStudioEnabled, OMNI_STUDIO_PATH } from "../lib/omnivoice-lab";
+import { studioTransport, type OmniTransport, OMNI_STUDIO_PATH } from "../lib/omnivoice-lab";
 
 const MAX_CHARACTERS = 1200;
 const DEFAULT_TEXT =
@@ -82,28 +82,28 @@ function formatDuration(seconds: number) {
 }
 
 export default function OmniVoiceStudio({ sourceText }: { sourceText?: string }) {
-  const [replacement, setReplacement] = useState<boolean | null>(null);
+  const [useLegacy, setUseLegacy] = useState(false);
+  const [replacement, setReplacement] = useState<OmniTransport | null | undefined>(undefined);
   useEffect(() => {
     const probe = new AbortController();
     let live = true;
     const timeout = window.setTimeout(() => probe.abort(), 3000);
     fetch(OMNI_STUDIO_PATH, { cache: "no-store", signal: probe.signal })
-      .then(async (response) => response.ok && isOmniStudioEnabled(await response.json()))
-      .catch(() => false)
+      .then(async (response) => response.ok ? studioTransport(await response.json()) : null)
+      .catch(() => null)
       .then((enabled) => { if (live) setReplacement(enabled); })
       .finally(() => window.clearTimeout(timeout));
     return () => { live = false; window.clearTimeout(timeout); probe.abort(); };
   }, []);
-  if (replacement === null) {
+  if (replacement === undefined) {
     return <section className="hero" id="omnivoice" aria-busy="true"><h2>OmniVoice</h2><p>正在连接配音服务…</p></section>;
   }
-  return replacement
-    ? <OmniVoiceKazakhLab sourceText={sourceText} studio />
-    : <LegacyOmniVoiceStudio sourceText={sourceText} />;
+  return replacement && !useLegacy
+    ? <OmniVoiceKazakhLab sourceText={sourceText} studio={replacement} onBack={() => setUseLegacy(true)} />
+    : <LegacyOmniVoiceStudio sourceText={sourceText} onReturn={replacement ? () => setUseLegacy(false) : undefined} />;
 }
 
-function LegacyOmniVoiceStudio({ sourceText }: { sourceText?: string }) {
-  const [kazakhLab, setKazakhLab] = useState(false);
+function LegacyOmniVoiceStudio({ sourceText, onReturn }: { sourceText?: string; onReturn?: () => void }) {
   const [text, setText] = useState(sourceText?.slice(0, MAX_CHARACTERS) || DEFAULT_TEXT);
   const [speed, setSpeed] = useState(1);
   const [steps, setSteps] = useState(8);
@@ -372,8 +372,6 @@ function LegacyOmniVoiceStudio({ sourceText }: { sourceText?: string }) {
     }
   }
 
-  if (kazakhLab) return <OmniVoiceKazakhLab sourceText={sourceText ?? text} onBack={() => setKazakhLab(false)} />;
-
   return (
     <section className="hero" id="omnivoice" style={{ paddingTop: 0 }}>
       <div className="hero-copy">
@@ -397,10 +395,10 @@ function LegacyOmniVoiceStudio({ sourceText }: { sourceText?: string }) {
           <span>0.70×–1.20×</span>
           <span>WAV 下载</span>
         </div>
-        <button className="preset" type="button" onClick={() => setKazakhLab(true)} style={{ marginTop: 18 }}>
-          <strong>进入 OmniVoice Kazakh 专项微调实验室</strong>
-          <small>六维声音设计 · 固定主播参考 · 长稿续传 · 非商业测试</small>
-        </button>
+        {onReturn && <button className="preset" type="button" onClick={onReturn} style={{ marginTop: 18 }}>
+          <strong>返回新版 OmniVoice Kazakh</strong>
+          <small>六维声音设计 · 固定主播参考 · 长稿续传</small>
+        </button>}
         <div className="broadcast-note">
           <div className="broadcast-index">GPU</div>
           <div>
