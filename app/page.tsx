@@ -1123,7 +1123,7 @@ export default function Home() {
                 : engine === "higgs"
                   ? "M4 · Higgs TTS 3.1"
                   : engine === "omnivoice"
-                  ? "免费模式 2 · KazakhTTS-OmniVoice"
+                  ? "免费模式 2 · OmniVoice"
                   : "免费模式 3 · Piper Local"}
         </div>
       </header>
@@ -1141,7 +1141,7 @@ export default function Home() {
             被听见。
           </h1>
           <p className="hero-description">
-            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 KazakhTTS-OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live，M4 提供 Higgs TTS 3.1。
+            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live，M4 提供 Higgs TTS 3.1。
           </p>
           <div className="feature-row" aria-label="功能特点">
             <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini / Higgs</span>
@@ -1553,7 +1553,7 @@ export default function Home() {
                 <span className="voice-avatar">O</span>
                 <span className="voice-copy">
                   <strong>免费模式 2</strong>
-                  <small>KazakhTTS-OmniVoice · 声线设计 / 倍速 / 质量</small>
+                  <small>OmniVoice · 哈萨克语声音设计</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -2113,8 +2113,8 @@ export default function Home() {
               <div className="broadcast-note" style={{ marginTop: 24 }}>
                 <div className="broadcast-index">OV</div>
                 <div>
-                  <strong>KazakhTTS-OmniVoice · 免费模式 2 已选中</strong>
-                  <p>这是共享 GPU 模式，支持男/女声设计、年龄、音高、耳语、倍速和质量档位。下方是它的专用控制区。</p>
+                  <strong>OmniVoice · 免费模式 2 已选中</strong>
+                  <p>可在下方同步稿件，选择主播预设并调整声音和倍速。</p>
                 </div>
               </div>
               <button
@@ -2126,8 +2126,8 @@ export default function Home() {
               >
                 <span className="button-icon" aria-hidden="true"><i className="play-triangle" /></span>
                 <span>
-                  <strong>进入 KazakhTTS-OmniVoice 控制区</strong>
-                  <small>免费共享 GPU · 声线设计 + 倍速 + 质量控制</small>
+                  <strong>进入 OmniVoice 控制区</strong>
+                  <small>哈萨克语 · 声音设计与主播预设</small>
                 </span>
                 <span className="button-arrow" aria-hidden="true">→</span>
               </button>
@@ -2396,7 +2396,7 @@ export default function Home() {
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 KazakhTTS-OmniVoice 公共 Demo · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>

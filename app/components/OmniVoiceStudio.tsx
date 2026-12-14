@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import OmniVoiceKazakhLab from "./OmniVoiceKazakhLab";
+import { studioTransport, type OmniTransport, OMNI_STUDIO_PATH } from "../lib/omnivoice-lab";
 
 const MAX_CHARACTERS = 1200;
 const DEFAULT_TEXT =
@@ -80,6 +82,28 @@ function formatDuration(seconds: number) {
 }
 
 export default function OmniVoiceStudio({ sourceText }: { sourceText?: string }) {
+  const [useLegacy, setUseLegacy] = useState(false);
+  const [replacement, setReplacement] = useState<OmniTransport | null | undefined>(undefined);
+  useEffect(() => {
+    const probe = new AbortController();
+    let live = true;
+    const timeout = window.setTimeout(() => probe.abort(), 3000);
+    fetch(OMNI_STUDIO_PATH, { cache: "no-store", signal: probe.signal })
+      .then(async (response) => response.ok ? studioTransport(await response.json()) : null)
+      .catch(() => null)
+      .then((enabled) => { if (live) setReplacement(enabled); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { live = false; window.clearTimeout(timeout); probe.abort(); };
+  }, []);
+  if (replacement === undefined) {
+    return <section className="hero" id="omnivoice" aria-busy="true"><h2>OmniVoice</h2><p>正在连接配音服务…</p></section>;
+  }
+  return replacement && !useLegacy
+    ? <OmniVoiceKazakhLab sourceText={sourceText} studio={replacement} onBack={() => setUseLegacy(true)} />
+    : <LegacyOmniVoiceStudio sourceText={sourceText} onReturn={replacement ? () => setUseLegacy(false) : undefined} />;
+}
+
+function LegacyOmniVoiceStudio({ sourceText, onReturn }: { sourceText?: string; onReturn?: () => void }) {
   const [text, setText] = useState(sourceText?.slice(0, MAX_CHARACTERS) || DEFAULT_TEXT);
   const [speed, setSpeed] = useState(1);
   const [steps, setSteps] = useState(8);
@@ -371,6 +395,10 @@ export default function OmniVoiceStudio({ sourceText }: { sourceText?: string })
           <span>0.70×–1.20×</span>
           <span>WAV 下载</span>
         </div>
+        {onReturn && <button className="preset" type="button" onClick={onReturn} style={{ marginTop: 18 }}>
+          <strong>返回新版 OmniVoice Kazakh</strong>
+          <small>六维声音设计 · 固定主播参考 · 长稿续传</small>
+        </button>}
         <div className="broadcast-note">
           <div className="broadcast-index">GPU</div>
           <div>
