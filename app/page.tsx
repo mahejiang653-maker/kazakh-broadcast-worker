@@ -98,6 +98,17 @@ type GeminiVoice = {
   type?: string;
 };
 
+const M3_ANCHOR_TOKEN = "m3-persistent-anchor";
+
+const M3_CURRENT_ANCHOR: GeminiVoice = {
+  id: M3_ANCHOR_TOKEN,
+  name: "M3 固定哈萨克男主播（Voice Design）",
+  gender: "male",
+  language: "kk-KZ",
+  type: "prompted",
+  description: "持久 voice_ 声纹 ID · 默认新闻主播 · 首次使用需初始化",
+};
+
 const GEMINI_NAMED_VOICES: GeminiVoice[] = [
   { id: "Achernar", name: "Achernar", gender: "female", type: "prebuilt", description: "Soft · 柔和" },
   { id: "Iapetus", name: "Iapetus", gender: "male", type: "prebuilt", description: "Clear · 清晰，建议先试" },
