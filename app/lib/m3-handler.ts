@@ -12,23 +12,56 @@ const M3_VOICE_DESIGN_PROMPT =
 
 let cachedM3VoiceId: string | null = null;
 
-const NAMED_MALE_STUDIO_VOICES = new Set([
+// Gemini TTS exposes 30 official prebuilt Studio roles. Keep this allowlist
+// explicit so the UI cannot send arbitrary voice IDs to the M3 endpoint.
+const NAMED_STUDIO_VOICES = new Set([
+  "Achernar",
   "Achird",
   "Algenib",
   "Algieba",
   "Alnilam",
+  "Aoede",
+  "Autonoe",
+  "Callirrhoe",
   "Charon",
+  "Despina",
   "Enceladus",
+  "Erinome",
   "Fenrir",
+  "Gacrux",
   "Iapetus",
+  "Kore",
+  "Laomedeia",
+  "Leda",
   "Orus",
   "Puck",
+  "Pulcherrima",
   "Rasalgethi",
   "Sadachbia",
   "Sadaltager",
   "Schedar",
+  "Sulafat",
   "Umbriel",
+  "Vindemiatrix",
+  "Zephyr",
   "Zubenelgenubi",
+]);
+
+const NAMED_FEMALE_STUDIO_VOICES = new Set([
+  "Achernar",
+  "Aoede",
+  "Autonoe",
+  "Callirrhoe",
+  "Despina",
+  "Erinome",
+  "Gacrux",
+  "Kore",
+  "Laomedeia",
+  "Leda",
+  "Pulcherrima",
+  "Sulafat",
+  "Vindemiatrix",
+  "Zephyr",
 ]);
 
 const ALLOWED_MODELS = new Set([
@@ -158,13 +191,15 @@ async function resolveSelectedM3Voice(apiKey: string, requestedVoice: string) {
     };
   }
 
-  if (!NAMED_MALE_STUDIO_VOICES.has(requestedVoice)) {
-    throw new Error("所选 Gemini 角色不是官方命名男声，请重新选择。");
+  if (!NAMED_STUDIO_VOICES.has(requestedVoice)) {
+    throw new Error("所选 Gemini 角色不是官方命名角色，请重新选择。");
   }
 
   return {
     id: requestedVoice,
-    source: "named-male-studio-voice",
+    source: NAMED_FEMALE_STUDIO_VOICES.has(requestedVoice)
+      ? "named-female-studio-voice"
+      : "named-male-studio-voice",
   };
 }
 
@@ -208,7 +243,7 @@ export async function handleM3Request(request: Request, suppliedApiKey: string, 
   const diagnosticMode = normalizeM3DiagnosticMode(body.diagnosticMode);
 
   try {
-    // Resolve one supported male voice once. M3 sends the entire manuscript
+    // Resolve one supported named voice once. M3 sends the entire manuscript
     // in one audio-generation request; there are no long-form chunks.
     const resolvedVoice = await resolveSelectedM3Voice(apiKey, requestedVoice);
     const voice = resolvedVoice.id;

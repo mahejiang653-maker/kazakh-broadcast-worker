@@ -281,8 +281,30 @@ test("joining preserves raw speech samples and adds only the missing natural gap
   assert.deepEqual(decoded.slice(-pcm.length), pcm);
   assert.equal(decoded.length, pcm.length * 2 + 220 * 48);
 });
-test("invalid/non-male voice and oversized manuscripts fail before synthesis", async () => {
-  for (const voice of ["Kore", "evil/voice", "Trump"]) {
+test("M3 restores all fourteen official female Studio roles alongside the male roles", async () => {
+  const [handler, catalog, page] = await Promise.all([
+    readFile("app/lib/m3-handler.ts", "utf8"),
+    readFile("app/api/gemini-voices/route.ts", "utf8"),
+    readFile("app/page.tsx", "utf8"),
+  ]);
+  const femaleRoles = [
+    "Achernar", "Aoede", "Autonoe", "Callirrhoe", "Despina", "Erinome", "Gacrux",
+    "Kore", "Laomedeia", "Leda", "Pulcherrima", "Sulafat", "Vindemiatrix", "Zephyr",
+  ];
+  for (const voice of femaleRoles) {
+    assert.match(handler, new RegExp(`"${voice}"`), voice);
+    assert.match(catalog, new RegExp(`id: "${voice}"[^\\n]+gender: "female"`), voice);
+    assert.match(page, new RegExp(`id: "${voice}"[^\\n]+gender: "female"`), voice);
+  }
+  assert.match(handler, /const NAMED_STUDIO_VOICES = new Set\(\[/);
+  assert.match(handler, /named-female-studio-voice/);
+  assert.match(catalog, /totalVoices: NAMED_STUDIO_VOICES\.length/);
+  assert.match(page, /选择命名角色/);
+  assert.match(page, /官方命名角色/);
+});
+
+test("invalid/unlisted voice and oversized manuscripts fail before synthesis", async () => {
+  for (const voice of ["evil/voice", "Trump"]) {
     const result = await handleM3Request(new Request("https://test/api/gemini-tts", { method: "POST", body: JSON.stringify({ text: "Бірінші. Мәлімет.", voice }) }), "fake-test-key");
     assert.ok(result.status >= 400);
   }
