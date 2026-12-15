@@ -98,24 +98,48 @@ type GeminiVoice = {
   type?: string;
 };
 
-const GEMINI_NAMED_MALE_VOICES: GeminiVoice[] = [
-  { id: "m3-persistent-anchor", name: "M3 固定哈萨克男主播（Voice Design 实验）", gender: "male", type: "prompted", description: "持久 voice_ ID · 与 Iapetus 对比 · 首次使用需初始化" },
+const M3_ANCHOR_TOKEN = "m3-persistent-anchor";
+
+const M3_CURRENT_ANCHOR: GeminiVoice = {
+  id: M3_ANCHOR_TOKEN,
+  name: "M3 固定哈萨克男主播（Voice Design）",
+  gender: "male",
+  language: "kk-KZ",
+  type: "prompted",
+  description: "持久 voice_ 声纹 ID · 默认新闻主播 · 首次使用需初始化",
+};
+
+const GEMINI_NAMED_VOICES: GeminiVoice[] = [
+  { id: "Achernar", name: "Achernar", gender: "female", type: "prebuilt", description: "Soft · 柔和" },
   { id: "Iapetus", name: "Iapetus", gender: "male", type: "prebuilt", description: "Clear · 清晰，建议先试" },
   { id: "Schedar", name: "Schedar", gender: "male", type: "prebuilt", description: "Even · 平稳，建议先试" },
   { id: "Achird", name: "Achird", gender: "male", type: "prebuilt", description: "Friendly · 亲和，建议先试" },
-  { id: "Charon", name: "Charon", gender: "male", type: "prebuilt", description: "Informative · 资讯播报" },
-  { id: "Rasalgethi", name: "Rasalgethi", gender: "male", type: "prebuilt", description: "Informative · 资讯播报" },
+  { id: "Algenib", name: "Algenib", gender: "male", type: "prebuilt", description: "Gravelly · 沙哑粗粝" },
   { id: "Algieba", name: "Algieba", gender: "male", type: "prebuilt", description: "Smooth · 顺滑" },
   { id: "Alnilam", name: "Alnilam", gender: "male", type: "prebuilt", description: "Firm · 坚定" },
-  { id: "Orus", name: "Orus", gender: "male", type: "prebuilt", description: "Firm · 坚定" },
-  { id: "Umbriel", name: "Umbriel", gender: "male", type: "prebuilt", description: "Easy-going · 轻松自然" },
-  { id: "Zubenelgenubi", name: "Zubenelgenubi", gender: "male", type: "prebuilt", description: "Casual · 日常自然" },
-  { id: "Sadaltager", name: "Sadaltager", gender: "male", type: "prebuilt", description: "Knowledgeable · 知识型" },
-  { id: "Puck", name: "Puck", gender: "male", type: "prebuilt", description: "Upbeat · 明快" },
-  { id: "Sadachbia", name: "Sadachbia", gender: "male", type: "prebuilt", description: "Lively · 活泼" },
+  { id: "Aoede", name: "Aoede", gender: "female", type: "prebuilt", description: "Breezy · 轻盈" },
+  { id: "Autonoe", name: "Autonoe", gender: "female", type: "prebuilt", description: "Bright · 明亮" },
+  { id: "Callirrhoe", name: "Callirrhoe", gender: "female", type: "prebuilt", description: "Easy-going · 轻松自然" },
+  { id: "Charon", name: "Charon", gender: "male", type: "prebuilt", description: "Informative · 资讯播报" },
+  { id: "Despina", name: "Despina", gender: "female", type: "prebuilt", description: "Smooth · 顺滑" },
   { id: "Enceladus", name: "Enceladus", gender: "male", type: "prebuilt", description: "Breathy · 气声" },
+  { id: "Erinome", name: "Erinome", gender: "female", type: "prebuilt", description: "Clear · 清晰" },
   { id: "Fenrir", name: "Fenrir", gender: "male", type: "prebuilt", description: "Excitable · 激昂" },
-  { id: "Algenib", name: "Algenib", gender: "male", type: "prebuilt", description: "Gravelly · 沙哑粗粝" },
+  { id: "Gacrux", name: "Gacrux", gender: "female", type: "prebuilt", description: "Mature · 成熟稳重" },
+  { id: "Kore", name: "Kore", gender: "female", type: "prebuilt", description: "Firm · 坚定" },
+  { id: "Laomedeia", name: "Laomedeia", gender: "female", type: "prebuilt", description: "Upbeat · 明快" },
+  { id: "Leda", name: "Leda", gender: "female", type: "prebuilt", description: "Youthful · 青春" },
+  { id: "Orus", name: "Orus", gender: "male", type: "prebuilt", description: "Firm · 坚定" },
+  { id: "Puck", name: "Puck", gender: "male", type: "prebuilt", description: "Upbeat · 明快" },
+  { id: "Pulcherrima", name: "Pulcherrima", gender: "female", type: "prebuilt", description: "Forward · 有力度" },
+  { id: "Rasalgethi", name: "Rasalgethi", gender: "male", type: "prebuilt", description: "Informative · 资讯播报" },
+  { id: "Sadachbia", name: "Sadachbia", gender: "male", type: "prebuilt", description: "Lively · 活泼" },
+  { id: "Sadaltager", name: "Sadaltager", gender: "male", type: "prebuilt", description: "Knowledgeable · 知识型" },
+  { id: "Sulafat", name: "Sulafat", gender: "female", type: "prebuilt", description: "Warm · 温暖" },
+  { id: "Umbriel", name: "Umbriel", gender: "male", type: "prebuilt", description: "Easy-going · 轻松自然" },
+  { id: "Vindemiatrix", name: "Vindemiatrix", gender: "female", type: "prebuilt", description: "Gentle · 温和" },
+  { id: "Zephyr", name: "Zephyr", gender: "female", type: "prebuilt", description: "Bright · 明亮" },
+  { id: "Zubenelgenubi", name: "Zubenelgenubi", gender: "male", type: "prebuilt", description: "Casual · 日常自然" },
 ];
 
 const PRESETS = [
@@ -357,11 +381,12 @@ export default function Home() {
   const characterCount = engine === "higgs" ? Array.from(text.trim()).length : isGemini4Live ? scriptLength(text) : text.length;
   const characterLimit = engine === "higgs" ? 6000 : isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
   const [geminiVoices, setGeminiVoices] = useState<GeminiVoice[]>([
-    ...GEMINI_NAMED_MALE_VOICES,
+    M3_CURRENT_ANCHOR,
+    ...GEMINI_NAMED_VOICES,
   ]);
   const [isLoadingGeminiVoices, setIsLoadingGeminiVoices] = useState(false);
   const [geminiVoiceWarning, setGeminiVoiceWarning] = useState("");
-  const [geminiMaleVoiceCount, setGeminiMaleVoiceCount] = useState(GEMINI_NAMED_MALE_VOICES.length);
+  const [geminiNamedVoiceCount, setGeminiNamedVoiceCount] = useState(GEMINI_NAMED_VOICES.length);
   const [geminiVoiceSearch, setGeminiVoiceSearch] = useState("");
   const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
   const [m3ServerVersion, setM3ServerVersion] = useState<string | null>(null);
@@ -729,14 +754,15 @@ export default function Home() {
             error?: string;
             warning?: string;
             voices?: GeminiVoice[];
+            totalVoices?: number;
             totalMaleVoices?: number;
           }
         | null;
-      if (!response.ok) throw new Error(payload?.error || "无法读取 Gemini 命名男角色。");
+      if (!response.ok) throw new Error(payload?.error || "无法读取 Gemini 命名角色。");
 
       const catalog = Array.isArray(payload?.voices) && payload.voices.length
-        ? [...GEMINI_NAMED_MALE_VOICES.filter((item) => item.id === "m3-persistent-anchor"), ...payload.voices]
-        : GEMINI_NAMED_MALE_VOICES;
+        ? [M3_CURRENT_ANCHOR, ...payload.voices]
+        : [M3_CURRENT_ANCHOR, ...GEMINI_NAMED_VOICES];
       const seen = new Set<string>();
       const voices = [...catalog].filter((item) => {
         if (!item.id || seen.has(item.id)) return false;
@@ -745,23 +771,25 @@ export default function Home() {
       });
 
       setGeminiVoices(voices);
-      setGeminiMaleVoiceCount(
-        typeof payload?.totalMaleVoices === "number"
-          ? payload.totalMaleVoices
-          : catalog.length,
+      setGeminiNamedVoiceCount(
+        typeof payload?.totalVoices === "number"
+          ? payload.totalVoices
+          : typeof payload?.totalMaleVoices === "number"
+            ? payload.totalMaleVoices
+            : GEMINI_NAMED_VOICES.length,
       );
       setGeminiVoiceWarning(payload?.warning || "");
       setVoice((current) =>
         voices.some((item) => item.id === current) ? current : "Iapetus",
       );
     } catch (caught) {
-      const voices = [...GEMINI_NAMED_MALE_VOICES];
+      const voices = [M3_CURRENT_ANCHOR, ...GEMINI_NAMED_VOICES];
       setGeminiVoices(voices);
-      setGeminiMaleVoiceCount(GEMINI_NAMED_MALE_VOICES.length);
+      setGeminiNamedVoiceCount(GEMINI_NAMED_VOICES.length);
       setGeminiVoiceWarning(
         caught instanceof Error
-          ? `${caught.message} 已显示内置的官方命名男角色列表。`
-          : "读取 Gemini 命名男角色失败，已显示内置官方列表。",
+          ? `${caught.message} 已显示内置的官方命名角色列表。`
+          : "读取 Gemini 命名角色失败，已显示内置官方列表。",
       );
       setVoice((current) => voices.some((item) => item.id === current) ? current : "Iapetus");
     } finally {
@@ -1119,7 +1147,7 @@ export default function Home() {
             : engine === "eleven"
               ? "高质量模式 · ElevenLabs v3"
               : engine === "gemini"
-                ? "M3 · 固定哈萨克男性主播"
+                ? "M3 · 单主播角色"
                 : engine === "higgs"
                   ? "M4 · Higgs TTS 3.1"
                   : engine === "omnivoice"
@@ -1526,8 +1554,8 @@ export default function Home() {
                 />
                 <span className="voice-avatar">G</span>
                 <span className="voice-copy">
-                  <strong>M3 · 固定男性主播</strong>
-                  <small>Gemini 3.8 TTS / Gemini 4 Live · 单主播 · 哈萨克语 WAV</small>
+                  <strong>M3 · 固定单主播角色</strong>
+                  <small>Gemini 3.8 TTS / Gemini 4 Live · 单主播 · 官方男女角色 · 哈萨克语 WAV</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -2011,7 +2039,7 @@ export default function Home() {
 
               <div className="field-block">
                 <div className="field-label-row">
-                  <label htmlFor="gemini-male-voice">选择命名男角色</label>
+                  <label htmlFor="gemini-voice">选择命名角色</label>
                   <button
                     className="text-action"
                     type="button"
@@ -2024,7 +2052,7 @@ export default function Home() {
 
                 <div className="textarea-wrap" style={{ padding: "14px 17px 12px" }}>
                   <input
-                    aria-label="搜索 Gemini 命名男角色"
+                    aria-label="搜索 Gemini 命名角色"
                     type="search"
                     value={geminiVoiceSearch}
                     onChange={(event) => setGeminiVoiceSearch(event.target.value)}
@@ -2042,7 +2070,7 @@ export default function Home() {
                   />
 
                   <select
-                    id="gemini-male-voice"
+                    id="gemini-voice"
                     value={voice}
                     disabled={isLoadingGeminiVoices}
                     onChange={(event) => {
@@ -2075,7 +2103,7 @@ export default function Home() {
                   </select>
 
                   <div className="textarea-footer" style={{ margin: "12px -17px -12px" }}>
-                    <span>{`官方命名男角色 ${geminiMaleVoiceCount} 个`}</span>
+                    <span>{`官方命名角色 ${geminiNamedVoiceCount} 个`}</span>
                     <span>{selectedGeminiVoice?.description || "请选择一个角色"}</span>
                   </div>
                 </div>
@@ -2186,7 +2214,7 @@ export default function Home() {
                   ? engine === "eleven"
                     ? "正在生成高质量播音…"
                     : engine === "gemini"
-                      ? audioProgress || "正在生成 M3 固定单主播播音…"
+                      ? audioProgress || "正在生成 M3 固定单角色播音…"
                       : audioProgress || "正在生成免费增强播音…"
                   : engine === "eleven"
                     ? voice
@@ -2194,7 +2222,7 @@ export default function Home() {
                       : "正在等待 ElevenLabs 声线"
                     : engine === "gemini"
                       ? voice
-                        ? `生成 M3 · ${selectedGeminiVoice?.name || "哈萨克男主播"} · ${geminiModel === "gemini-3.8-flash-tts" ? "Flash" : "Flash-Lite"} · ${speed.toFixed(2)}×`
+                        ? `生成 M3 · ${selectedGeminiVoice?.name || "哈萨克主播"} · ${geminiModel === "gemini-3.8-flash-tts" ? "Flash" : "Flash-Lite"} · ${speed.toFixed(2)}×`
                         : "正在等待 M3 主播"
                       : `生成 Edge TTS · ${speed.toFixed(2)}×`}
               </strong>
