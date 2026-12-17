@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { collectLive, connectLive, LIVE_UPGRADE_URL } from "../app/lib/gemini4-live-session.mjs";
-import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, liveLimits, voicesForModel, voiceDisplayName, liveVoiceLabel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
+import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, liveLimits, LIVE_THINKING_LEVELS, DEFAULT_LIVE_THINKING_LEVEL, voicesForModel, voiceDisplayName, liveVoiceLabel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../app/lib/gemini4-live-stream.mjs";
 
 class FakeSocket extends EventTarget {
@@ -102,6 +102,39 @@ test("Live 1 accepts 15000 characters without increasing Gemini 4 Live limits", 
   assert.equal(result.bytes, 2);
   assert.deepEqual(Buffer.concat(result.audioChunks.map(chunk => Buffer.from(chunk))), Buffer.from(wav(new Uint8Array(2))));
   assert.equal(result.transcripts[0], text);
+});
+
+test("both Live models transmit all four thinking levels and reject unsupported levels", () => {
+  assert.equal(DEFAULT_LIVE_THINKING_LEVEL, "MINIMAL");
+  assert.deepEqual(LIVE_THINKING_LEVELS.map(item => item.id), ["MINIMAL", "LOW", "MEDIUM", "HIGH"]);
+  for (const model of [LIVE_MODEL, LIVE_1_MODEL]) {
+    assert.equal(setup("Charon", model).setup.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+    for (const { id } of LIVE_THINKING_LEVELS) {
+      assert.deepEqual(setup("Charon", model, { thinkingLevel: id }).setup.generationConfig.thinkingConfig, { thinkingLevel: id });
+      assert.deepEqual(setup("Charon", model, { probe: true, thinkingLevel: id }).setup.generationConfig.thinkingConfig, { thinkingLevel: id });
+    }
+    for (const value of ["XHIGH", "", null, 1]) {
+      assert.throws(() => setup("Charon", model, { thinkingLevel: value }), { code: "INVALID_THINKING_LEVEL" });
+    }
+  }
+});
+
+test("background thinking waits for IDLE before sending the next manuscript segment", async () => {
+  const socket = new FakeSocket();
+  const task = collectLive(socket, ["Сәлем.", "Хабар."], "Charon", { model: LIVE_1_MODEL, thinkingLevel: "HIGH" });
+  assert.equal(socket.sent[0].setup.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
+  socket.emit({ setupComplete: {} });
+  await tick();
+  socket.emit({ serverContent: { modelTurn: { parts: [{ thought: true, text: "hidden" }] }, turnComplete: true, interactionStatus: "IN_PROGRESS" } });
+  await tick();
+  assert.equal(socket.sent.length, 2);
+  socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] }, outputAudioTranscription: { text: "Сәлем." }, turnComplete: true, interactionStatus: "IDLE" } });
+  await tick();
+  assert.equal(socket.sent.length, 3);
+  socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] }, outputAudioTranscription: { text: "Хабар." }, interactionStatus: "IDLE" } });
+  const result = await task;
+  assert.deepEqual(result.transcripts, ["Сәлем.", "Хабар."]);
+  assert.equal(result.bytes, 4);
 });
 
 test("transcript comparison separates tokenization from text mismatches and missing output", () => {
