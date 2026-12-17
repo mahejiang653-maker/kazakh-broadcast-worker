@@ -52,6 +52,18 @@ export const MAX_SEGMENTS = 8;
 export const AUTO_SEGMENT_CHARACTERS = 900;
 export const MAX_AUDIO_SECONDS = 540;
 export const MAX_PCM_BYTES = MAX_AUDIO_SECONDS * PCM_BYTES_PER_SECOND;
+export function liveLimits(model = LIVE_MODEL) {
+  const isLive1 = model === LIVE_1_MODEL;
+  const maxAudioSeconds = isLive1 ? 1800 : MAX_AUDIO_SECONDS;
+  return {
+    maxCharacters: isLive1 ? 15_000 : MAX_SCRIPT_CHARACTERS,
+    maxSegments: isLive1 ? 15 : MAX_SEGMENTS,
+    autoSegmentCharacters: isLive1 ? 1500 : AUTO_SEGMENT_CHARACTERS,
+    maxAudioSeconds,
+    maxPcmBytes: maxAudioSeconds * PCM_BYTES_PER_SECOND,
+    sessionTimeoutMs: isLive1 ? 1_850_000 : 550_000,
+  };
+}
 
 const NARRATION = [
   "You are a single male newsreader, aged about 30–40, for Kazakh listeners in Xinjiang, China.",
@@ -118,21 +130,23 @@ export function liveTranscriptStatus(original, recognized) {
   return "differs";
 }
 
-export function turn(text) {
-  if (typeof text !== "string" || !text.trim() || scriptLength(text) > MAX_SCRIPT_CHARACTERS) {
-    throw new LiveError("INVALID_TEXT", `请输入 1–${MAX_SCRIPT_CHARACTERS} 字符的播音稿。`);
+export function turn(text, model = LIVE_MODEL) {
+  const { maxCharacters } = liveLimits(model);
+  if (typeof text !== "string" || !text.trim() || scriptLength(text) > maxCharacters) {
+    throw new LiveError("INVALID_TEXT", `请输入 1–${maxCharacters} 字符的播音稿。`);
   }
   return { clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: true } };
 }
 
-/** @param {string} text @param {unknown} mode @param {unknown} manual */
-export function prepareLiveSegments(text, mode, manual = []) {
-  turn(text);
+/** @param {string} text @param {unknown} mode @param {unknown} manual @param {string} model */
+export function prepareLiveSegments(text, mode, manual = [], model = LIVE_MODEL) {
+  const { maxSegments: segmentLimit, autoSegmentCharacters: target } = liveLimits(model);
+  turn(text, model);
   if (mode === "whole") return [text];
   if (mode === "manual") {
-    if (!Array.isArray(manual) || manual.length < 2 || manual.length > MAX_SEGMENTS ||
+    if (!Array.isArray(manual) || manual.length < 2 || manual.length > segmentLimit ||
         !manual.every(segment => typeof segment === "string" && segment.trim()) || manual.join("") !== text) {
-      throw new LiveError("INVALID_SEGMENTS", `请确认 2–${MAX_SEGMENTS} 段相接后与原稿逐字一致。`);
+      throw new LiveError("INVALID_SEGMENTS", `请确认 2–${segmentLimit} 段相接后与原稿逐字一致。`);
     }
     return [...manual];
   }
@@ -143,13 +157,13 @@ export function prepareLiveSegments(text, mode, manual = []) {
   const segments = [];
   let remainder = text;
   let characters = Array.from(remainder);
-  while (characters.length > AUTO_SEGMENT_CHARACTERS && segments.length < MAX_SEGMENTS - 1) {
-    const remainingSlots = MAX_SEGMENTS - segments.length - 1;
-    const preferredTurns = Math.ceil(characters.length / AUTO_SEGMENT_CHARACTERS);
+  while (characters.length > target && segments.length < segmentLimit - 1) {
+    const remainingSlots = segmentLimit - segments.length - 1;
+    const preferredTurns = Math.ceil(characters.length / target);
     const balancedLength = Math.floor(characters.length / preferredTurns);
-    const minimum = Math.max(450, balancedLength - 120, characters.length - remainingSlots * AUTO_SEGMENT_CHARACTERS);
+    const minimum = Math.max(450, balancedLength - 120, characters.length - remainingSlots * target);
     const minimumOffset = characters.slice(0, minimum).join("").length;
-    const window = characters.slice(0, Math.min(AUTO_SEGMENT_CHARACTERS, characters.length - 200)).join("");
+    const window = characters.slice(0, Math.min(target, characters.length - 200)).join("");
     let boundary = 0;
     for (const pattern of [/(?:\r?\n)[\t ]*(?:\r?\n)+/gu, /[.!?…][»”")\]]*\s+/gu, /\s+/gu]) {
       const candidate = [...window.matchAll(pattern)].at(-1);
@@ -167,16 +181,16 @@ export function prepareLiveSegments(text, mode, manual = []) {
   return [...segments, remainder];
 }
 
-export function wav(pcm) {
-  if (!(pcm instanceof Uint8Array) || !pcm.length || pcm.length % 2 || pcm.length > MAX_PCM_BYTES) {
+export function wavHeader(pcmBytes, model = LIVE_MODEL) {
+  if (!Number.isSafeInteger(pcmBytes) || pcmBytes <= 0 || pcmBytes % 2 || pcmBytes > liveLimits(model).maxPcmBytes) {
     throw new LiveError("INVALID_PCM", "无法封装完整的 24 kHz 单声道 PCM。");
   }
 
-  const out = new Uint8Array(44 + pcm.length);
+  const out = new Uint8Array(44);
   const view = new DataView(out.buffer);
   const tag = (offset, value) => out.set(new TextEncoder().encode(value), offset);
   tag(0, "RIFF");
-  view.setUint32(4, 36 + pcm.length, true);
+  view.setUint32(4, 36 + pcmBytes, true);
   tag(8, "WAVE");
   tag(12, "fmt ");
   view.setUint32(16, 16, true);
@@ -187,8 +201,16 @@ export function wav(pcm) {
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   tag(36, "data");
-  view.setUint32(40, pcm.length, true);
-  out.set(pcm, 44);
+  view.setUint32(40, pcmBytes, true);
+  return out;
+}
+
+export function wav(pcm, model = LIVE_MODEL) {
+  if (!(pcm instanceof Uint8Array)) throw new LiveError("INVALID_PCM", "无法封装完整的 24 kHz 单声道 PCM。");
+  const header = wavHeader(pcm.length, model);
+  const out = new Uint8Array(header.length + pcm.length);
+  out.set(header);
+  out.set(pcm, header.length);
   return out;
 }
 
