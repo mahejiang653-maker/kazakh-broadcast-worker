@@ -32,6 +32,22 @@ test("current model, Kazakh language and fixed voice in first setup frame", () =
   assert.throws(() => setup("voice_not_enabled"), { code: "INVALID_VOICE" });
 });
 
+test("Gemini Live 1 is selected explicitly without changing the default", async () => {
+  const message = setup("Charon", "gemini-live-1");
+  assert.equal(message.setup.model, "models/gemini-live-1");
+  assert.equal(message.setup.generationConfig.speechConfig.languageCode, "kk");
+  assert.equal(setup("Charon").setup.model, "models/gemini-4-live");
+  assert.throws(() => setup("Charon", "gemini-live-duplex-1"), { code: "INVALID_MODEL" });
+  const socket = new FakeSocket();
+  const task = collectLive(socket, ["Сәлем."], "Charon", { model: "gemini-live-1" });
+  assert.equal(socket.sent[0].setup.model, "models/gemini-live-1");
+  socket.emit({ setupComplete: {} });
+  sendFinal(socket, "Сәлем.");
+  const result = await task;
+  assert.deepEqual(result.transcripts, ["Сәлем."]);
+  assert.ok(result.audio);
+});
+
 test("transcript comparison separates tokenization from text mismatches and missing output", () => {
   const reference = "Сәлем, тораптастар! Іле өңірі.";
   assert.equal(liveTranscriptStatus(reference, "сәлем тораптастар, іле өңірі"), "matches");
