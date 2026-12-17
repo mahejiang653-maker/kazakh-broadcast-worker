@@ -1,4 +1,4 @@
-import { LiveError, MAX_PCM_BYTES, SAMPLE_RATE } from "./gemini4-live-protocol.mjs";
+import { LiveError, LIVE_MODEL, liveLimits, SAMPLE_RATE } from "./gemini4-live-protocol.mjs";
 
 /**
  * @typedef {{ type: "done", bytes: number, transcripts: string[], segmentSeconds: number[],
@@ -10,9 +10,10 @@ import { LiveError, MAX_PCM_BYTES, SAMPLE_RATE } from "./gemini4-live-protocol.m
 /**
  * @param {Response} response
  * @param {(event: LiveProgress) => void} [onEvent]
+ * @param {string} [model]
  * @returns {Promise<{audio: Uint8Array<ArrayBuffer>, metadata: LiveDone}>}
  */
-export async function readLiveStream(response, onEvent = () => {}) {
+export async function readLiveStream(response, onEvent = () => {}, model = LIVE_MODEL) {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new LiveError(body?.code ?? "HTTP_ERROR", body?.error ?? "请求实验服务器失败。", { ...body?.details, httpStatus: response.status });
@@ -41,7 +42,7 @@ export async function readLiveStream(response, onEvent = () => {}) {
       }
       const chunk = Uint8Array.from(atob(event.data), value => value.charCodeAt(0));
       bytes += chunk.byteLength;
-      if (!chunk.byteLength || bytes > MAX_PCM_BYTES + 44) {
+      if (!chunk.byteLength || bytes > liveLimits(model).maxPcmBytes + 44) {
         throw new LiveError("STREAM_INTEGRITY", "音频分片超出接收上限。");
       }
       chunks.push(chunk);
