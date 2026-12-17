@@ -166,6 +166,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
         </div>
       </div>
 
+      {model === LIVE_1_MODEL && mode === "whole" && characters > 5000 && <p>长稿建议使用自动分段（同一会话），整篇生成可能受 Google 单轮输出限制。</p>}
       {(error || phase || connectionText || characters > maxCharacters) ? (
         <div className="gemini-live-status" role="status">
           {connectionText && <p>{connectionText}</p>}
