@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  LIVE_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES,
+  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES,
   liveTranscriptStatus, prepareLiveSegments, scriptLength,
 } from "../lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../lib/gemini4-live-stream.mjs";
@@ -32,10 +32,11 @@ function errorText(error: unknown) {
     const details = error.details as { providerReason?: string } | undefined;
     return [error.message, error.code, details?.providerReason].filter(Boolean).join(" · ");
   }
-  return error instanceof Error ? error.message : "Gemini 4 Live 请求失败。";
+  return error instanceof Error ? error.message : "Live 请求失败。";
 }
 
-export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
+export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sourceText: string; model?: typeof LIVE_MODEL | typeof LIVE_1_MODEL }) {
+  const modelName = model === LIVE_1_MODEL ? "Gemini Live 1" : "Gemini 4 Live";
   const [status, setStatus] = useState<Status | "unavailable" | null>(null);
   const [voice, setVoice] = useState<string>(VOICES[0].id);
   const [mode, setMode] = useState<Mode>("auto");
@@ -52,7 +53,7 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
     const controller = new AbortController();
     void fetch(LIVE_PATH + "/status", { cache: "no-store", signal: controller.signal })
       .then(response => {
-        if (!response.ok) throw new Error("Gemini 4 Live 状态查询失败。");
+        if (!response.ok) throw new Error("Live 状态查询失败。");
         return response.json();
       })
       .then(payload => {
@@ -80,14 +81,14 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
     request.current = controller;
     setBusy(true);
     setError("");
-    setPhase(action === "probe" ? "正在检查 Google WebSocket…" : "正在连接 Gemini 4 Live…");
+    setPhase(action === "probe" ? "正在检查 Google WebSocket…" : `正在连接 ${modelName}…`);
     try {
       const source = action === "generate" ? prepareLiveSegments(sourceText, mode) : [];
       const response = await fetch(LIVE_PATH + "/" + action, {
         method: "POST",
         redirect: "error",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token.trim() },
-        body: JSON.stringify({ model: LIVE_MODEL, voice, ...(action === "generate" && { text: sourceText, mode }) }),
+        body: JSON.stringify({ model, voice, ...(action === "generate" && { text: sourceText, mode }) }),
         signal: controller.signal,
       });
       if (action === "probe") {
@@ -108,7 +109,7 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
         }
       });
       if (controller.signal.aborted) return;
-      if (metadata.model !== LIVE_MODEL || metadata.voice !== voice || metadata.segmentSeconds.length !== source.length) {
+      if (metadata.model !== model || metadata.voice !== voice || metadata.segmentSeconds.length !== source.length) {
         throw new LiveError("STREAM_INTEGRITY", "音频返回的模型、音色或段数与提交内容不一致。");
       }
       const url = URL.createObjectURL(new Blob([audio], { type: "audio/wav" }));
@@ -138,12 +139,12 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
   }
 
   const connectionText = status === null ? "正在检查服务配置…" :
-    status === "unavailable" ? "无法读取 Gemini 4 Live 服务配置，请刷新页面。" :
+    status === "unavailable" ? "无法读取 Live 服务配置，请刷新页面。" :
     !status.configured ? "Worker 尚未读取到 GEMINI_API_KEY。" :
     !status.accessConfigured ? "请在正式 Worker 的 Variables and Secrets 中配置 GEMINI4_LIVE_ACCESS_TOKEN。" : "";
 
   return (
-    <div aria-label="M3 Gemini 4 Live">
+    <div aria-label={`M3 ${modelName}`}>
       <div className="gemini-live-grid">
         <div className="field-block">
           <label htmlFor="gemini-live-voice">Live 音色</label>
@@ -159,7 +160,7 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
           </select>
         </div>
         <div className="field-block">
-          <label htmlFor="gemini-live-token">Gemini 4 Live 访问令牌</label>
+          <label htmlFor="gemini-live-token">Live 共用访问令牌</label>
           <input id="gemini-live-token" type="password" autoComplete="off" value={token}
             maxLength={505} disabled={busy} onChange={event => { setToken(event.target.value); setError(""); }} />
         </div>
@@ -168,7 +169,7 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
       {(error || phase || connectionText || characters > MAX_SCRIPT_CHARACTERS) ? (
         <div className="gemini-live-status" role="status">
           {connectionText && <p>{connectionText}</p>}
-          {characters > MAX_SCRIPT_CHARACTERS && <p>Gemini 4 Live 单稿上限为 5000 字符。</p>}
+          {characters > MAX_SCRIPT_CHARACTERS && <p>{modelName} 单稿上限为 5000 字符。</p>}
           {phase && <p>{phase}</p>}
           {error && <p className="error-message" role="alert">{error}</p>}
         </div>
@@ -181,7 +182,7 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
       <button type="button" className="generate-button" disabled={!canGenerate} onClick={() => void submit("generate")}>
         <span className="button-icon" aria-hidden="true">{busy ? <i className="spinner" /> : <i className="play-triangle" />}</span>
         <span>
-          <strong>生成 M3 · Gemini 4 Live</strong>
+          <strong>生成 M3 · {modelName}</strong>
           <small>{mode === "auto" ? "同一会话自动分段" : "整篇"} · 24 kHz WAV</small>
         </span>
         <span className="button-arrow" aria-hidden="true">→</span>
@@ -192,8 +193,8 @@ export default function M3Gemini4Live({ sourceText }: { sourceText: string }) {
           <p>{result.metadata.durationSeconds.toFixed(1)} 秒音频 · 耗时 {(result.metadata.elapsedMs / 1000).toFixed(1)} 秒 · 标准付费价折算 US$ {result.metadata.cost.usd.toFixed(3)}</p>
           {sourceText !== result.source.join("") && <p>当前播放的是上一次稿件。</p>}
           <div className="audio-ready">
-            <audio ref={player} controls aria-label="Gemini 4 Live 音频" src={result.url} preload="metadata" />
-            <a className="download-link" href={result.url} download="qazaq-radio-m3-gemini4-live.wav">下载 WAV</a>
+            <audio ref={player} controls aria-label={`${modelName} 音频`} src={result.url} preload="metadata" />
+            <a className="download-link" href={result.url} download={model === LIVE_MODEL ? "qazaq-radio-m3-gemini4-live.wav" : "qazaq-radio-m3-gemini-live-1.wav"}>下载 WAV</a>
           </div>
           {result.source.map((part, index) => {
             const transcript = result.metadata.transcripts[index] ?? "";
