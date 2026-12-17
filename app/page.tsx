@@ -6,7 +6,7 @@ import PiperLocalStudio from "./components/PiperLocalStudio";
 import FishS21TestStudio from "./components/FishS21TestStudio";
 import HiggsStudio from "./components/HiggsStudio";
 import M3Gemini4Live from "./components/M3Gemini4Live";
-import { LIVE_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength } from "./lib/gemini4-live-protocol.mjs";
+import { LIVE_MODEL, LIVE_1_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength } from "./lib/gemini4-live-protocol.mjs";
 import { M3LivePreview, M3LiveError, receiveM3LiveAudio, type M3LiveTimings } from "./lib/m3-live-client";
 import { M3_VERSION, prepareM3Text, type M3TextMode, type M3DiagnosticMode } from "./lib/m3-script";
 import { auditM3Transcript, type M3TranscriptAudit } from "./lib/m3-transcript-audit";
@@ -83,6 +83,11 @@ const GEMINI_MODELS = [
     id: LIVE_MODEL,
     name: "Gemini 4 Live",
     note: "5,000 字符 · 整篇或同一会话分段",
+  },
+  {
+    id: LIVE_1_MODEL,
+    name: "Gemini Live 1",
+    note: "5,000 字符 · 整篇或同一会话分段 · 新版实时语音",
   },
 ] as const;
 
@@ -377,7 +382,7 @@ export default function Home() {
   const [geminiModel, setGeminiModel] = useState<(typeof GEMINI_MODELS)[number]["id"]>(
     "gemini-3.8-flash-tts",
   );
-  const isGemini4Live = engine === "gemini" && geminiModel === LIVE_MODEL;
+  const isGemini4Live = engine === "gemini" && (geminiModel === LIVE_MODEL || geminiModel === LIVE_1_MODEL);
   const characterCount = engine === "higgs" ? Array.from(text.trim()).length : isGemini4Live ? scriptLength(text) : text.length;
   const characterLimit = engine === "higgs" ? 6000 : isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
   const [geminiVoices, setGeminiVoices] = useState<GeminiVoice[]>([
@@ -1169,7 +1174,7 @@ export default function Home() {
             被听见。
           </h1>
           <p className="hero-description">
-            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS 和 Gemini 4 Live，M4 提供 Higgs TTS 3.1。
+            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1，M4 提供 Higgs TTS 3.1。
           </p>
           <div className="feature-row" aria-label="功能特点">
             <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini / Higgs</span>
@@ -1555,7 +1560,7 @@ export default function Home() {
                 <span className="voice-avatar">G</span>
                 <span className="voice-copy">
                   <strong>M3 · 固定单主播角色</strong>
-                  <small>Gemini 3.8 TTS / Gemini 4 Live · 单主播 · 官方男女角色 · 哈萨克语 WAV</small>
+                  <small>Gemini 3.8 TTS / Gemini 4 Live / Gemini Live 1 · 单主播 · 官方男女角色 · 哈萨克语 WAV</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -1927,7 +1932,7 @@ export default function Home() {
               </fieldset>
 
               {isGemini4Live ? (
-                <M3Gemini4Live sourceText={text} />
+                <M3Gemini4Live key={geminiModel} sourceText={text} model={geminiModel === LIVE_1_MODEL ? LIVE_1_MODEL : LIVE_MODEL} />
               ) : <>
               <div
                 className="broadcast-note"
@@ -2424,7 +2429,7 @@ export default function Home() {
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS 和 Gemini 4 Live · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1 · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>

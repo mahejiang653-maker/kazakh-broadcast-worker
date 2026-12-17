@@ -1,4 +1,6 @@
 export const LIVE_MODEL = "gemini-4-live";
+export const LIVE_1_MODEL = "gemini-live-1";
+export function isLiveModel(model) { return model === LIVE_MODEL || model === LIVE_1_MODEL; }
 export const VOICES = [
   { id: "Charon", label: "Charon · 资讯播报" },
   { id: "Iapetus", label: "Iapetus · 清晰" },
@@ -35,7 +37,7 @@ export class LiveError extends Error {
 }
 
 export function setup(voice, model = LIVE_MODEL, { probe = false } = {}) {
-  if (model !== LIVE_MODEL) throw new LiveError("INVALID_MODEL", "请选择支持文本朗读的 Live 模型。");
+  if (!isLiveModel(model)) throw new LiveError("INVALID_MODEL", "请选择支持文本朗读的 Live 模型。");
   if (!VOICES.some(item => item.id === voice)) throw new LiveError("INVALID_VOICE", "请选择列表中的官方预设音色。");
   return {
     setup: {

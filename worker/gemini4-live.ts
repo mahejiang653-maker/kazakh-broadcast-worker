@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import {
-  LIVE_MODEL, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS,
+  LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS,
   VOICES, estimateLiveCost, prepareLiveSegments, scriptLength, setup,
 } from "../app/lib/gemini4-live-protocol.mjs";
 import { collectLive, connectLive, describeLiveTransportError } from "../app/lib/gemini4-live-session.mjs";
@@ -26,7 +26,7 @@ const responseHeaders = { "Cache-Control": "no-store, no-transform", "X-Content-
 
 export function liveStatus(env: GeminiLiveEnv) {
   return Response.json({
-    model: LIVE_MODEL, jurisdiction: "eu",
+    model: LIVE_MODEL, models: [LIVE_MODEL, LIVE_1_MODEL], jurisdiction: "eu",
     configured: Boolean(env.GEMINI_API_KEY?.trim()),
     accessConfigured: Boolean(env.GEMINI4_LIVE_ACCESS_TOKEN?.length && env.GEMINI4_LIVE_ACCESS_TOKEN.length >= 32),
     maxCharacters: MAX_SCRIPT_CHARACTERS, maxSegments: MAX_SEGMENTS, maxAudioSeconds: MAX_AUDIO_SECONDS,
@@ -92,7 +92,7 @@ async function reserve(storage: LiveStorage) {
       return { error: problem(409, "GENERATION_BUSY", "已有音频正在生成。") };
     }
     const attempts = previous?.day === day ? previous.attempts : 0;
-    if (attempts >= DAILY_ATTEMPTS) return { error: problem(429, "DAILY_LIMIT", "今日 Gemini 4 Live 生成额度已用完。") };
+    if (attempts >= DAILY_ATTEMPTS) return { error: problem(429, "DAILY_LIMIT", "今日 Live 模型本站共用生成额度已用完。") };
     const id = crypto.randomUUID();
     await tx.put<Budget>(BUDGET_KEY, { day, attempts: attempts + 1, active: { id, expires: now + 600_000 } });
     return { id };
@@ -211,15 +211,17 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
   if (!apiKey) return problem(503, "GEMINI_KEY_MISSING", "此环境未绑定 GEMINI_API_KEY。");
 
   let voice: string;
+  let model: string;
   let segments: string[];
   try {
     const body = await readBody(request);
-    if (body.model !== undefined && body.model !== LIVE_MODEL) {
-      throw new LiveError("INVALID_MODEL", "请选择 Gemini 4 Live。");
+    if (body.model !== undefined && (typeof body.model !== "string" || !isLiveModel(body.model))) {
+      throw new LiveError("INVALID_MODEL", "请选择 Gemini 4 Live 或 Gemini Live 1。");
     }
+    model = typeof body.model === "string" ? body.model : LIVE_MODEL;
     voice = typeof body.voice === "string" ? body.voice : VOICES[0].id;
-    setup(voice);
-    if (path === LIVE_PATH + "/probe") return probeLive(apiKey, LIVE_MODEL, voice, request.signal);
+    setup(voice, model);
+    if (path === LIVE_PATH + "/probe") return probeLive(apiKey, model, voice, request.signal);
     if (typeof body.text !== "string") throw new LiveError("INVALID_TEXT", "请输入哈萨克语稿件。");
     segments = prepareLiveSegments(body.text, body.mode, body.segments);
   } catch (error) {
@@ -231,5 +233,5 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
   if (!attempt) return problem(503, "BUDGET_UNAVAILABLE", "无法确认 Gemini 4 Live 生成额度。");
   if (attempt.error) return attempt.error;
 
-  return streamLive(request, apiKey, LIVE_MODEL, voice, segments, storage, attempt.id);
+  return streamLive(request, apiKey, model, voice, segments, storage, attempt.id);
 }

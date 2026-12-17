@@ -34,6 +34,8 @@ test("renders the Kazakh broadcast page", async () => {
   assert.match(html, /aria-pressed="true"><strong>Gemini 3\.8 Flash TTS<\/strong>/);
   assert.match(html, /aria-pressed="false"><strong>Gemini 4 Live<\/strong>/);
   assert.match(html, /<strong>Gemini 3\.8 Flash-Lite TTS<\/strong>/);
+  assert.match(html, /aria-pressed="false"><strong>Gemini Live 1<\/strong>/);
+  assert.ok(html.indexOf("<strong>Gemini 4 Live</strong>") < html.indexOf("<strong>Gemini Live 1</strong>"));
 });
 
 test("production Gemini 4 Live uses its own authenticated EU route", async () => {
@@ -75,6 +77,7 @@ test("production Gemini 4 Live uses its own authenticated EU route", async () =>
   assert.equal(status.status, 200);
   const statusBody = await status.json();
   assert.equal(statusBody.model, "gemini-4-live");
+  assert.deepEqual(statusBody.models, ["gemini-4-live", "gemini-live-1"]);
   assert.equal(statusBody.accessConfigured, true);
   assert.equal(statusBody.maxCharacters, 5000);
   assert.equal((await send("/generate", {}, { method: "POST" })).status, 503);
