@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { collectLive, connectLive, LIVE_UPGRADE_URL } from "../app/lib/gemini4-live-session.mjs";
-import { AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
+import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, voicesForModel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../app/lib/gemini4-live-stream.mjs";
 
 class FakeSocket extends EventTarget {
@@ -46,6 +46,23 @@ test("Gemini Live 1 is selected explicitly without changing the default", async 
   const result = await task;
   assert.deepEqual(result.transcripts, ["Сәлем."]);
   assert.ok(result.audio);
+});
+
+test("Live 1 has 10 official male and 10 female presets without changing Gemini 4 Live", () => {
+  assert.equal(LIVE_1_VOICES.length, 20);
+  assert.equal(new Set(LIVE_1_VOICES.map(item => item.id)).size, 20);
+  assert.equal(LIVE_1_VOICES.filter(item => item.gender === "male").length, 10);
+  assert.equal(LIVE_1_VOICES.filter(item => item.gender === "female").length, 10);
+  assert.equal(voicesForModel(LIVE_MODEL).length, 6);
+  assert.equal(voicesForModel(LIVE_1_MODEL)[0].id, "Charon");
+  for (const voice of LIVE_1_VOICES) {
+    const message = setup(voice.id, LIVE_1_MODEL).setup;
+    assert.equal(message.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, voice.id);
+    assert.doesNotMatch(message.systemInstruction.parts[0].text, /single male newsreader|mid-low register/);
+  }
+  assert.match(setup("Charon", LIVE_MODEL).setup.systemInstruction.parts[0].text, /single male newsreader/);
+  assert.throws(() => setup("Erinome", LIVE_MODEL), { code: "INVALID_VOICE" });
+  assert.throws(() => setup("Puck", LIVE_1_MODEL), { code: "INVALID_VOICE" });
 });
 
 test("transcript comparison separates tokenization from text mismatches and missing output", () => {

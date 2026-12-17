@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES,
+  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES, LIVE_1_VOICES, voicesForModel,
   liveTranscriptStatus, prepareLiveSegments, scriptLength,
 } from "../lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../lib/gemini4-live-stream.mjs";
@@ -38,7 +38,7 @@ function errorText(error: unknown) {
 export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sourceText: string; model?: typeof LIVE_MODEL | typeof LIVE_1_MODEL }) {
   const modelName = model === LIVE_1_MODEL ? "Gemini Live 1" : "Gemini 4 Live";
   const [status, setStatus] = useState<Status | "unavailable" | null>(null);
-  const [voice, setVoice] = useState<string>(VOICES[0].id);
+  const [voice, setVoice] = useState<string>(voicesForModel(model)[0].id);
   const [mode, setMode] = useState<Mode>("auto");
   const [phase, setPhase] = useState("");
   const [error, setError] = useState("");
@@ -146,7 +146,14 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
         <div className="field-block">
           <label htmlFor="gemini-live-voice">Live 音色</label>
           <select id="gemini-live-voice" value={voice} disabled={busy} onChange={event => setVoice(event.target.value)}>
-            {VOICES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {model === LIVE_1_MODEL ? <>
+              <optgroup label="男性音色 · 10 种">
+                {LIVE_1_VOICES.filter(item => item.gender === "male").map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </optgroup>
+              <optgroup label="女性音色 · 10 种">
+                {LIVE_1_VOICES.filter(item => item.gender === "female").map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </optgroup>
+            </> : VOICES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </div>
         <div className="field-block">

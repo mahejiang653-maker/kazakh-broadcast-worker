@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import {
   LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS,
-  VOICES, estimateLiveCost, prepareLiveSegments, scriptLength, setup,
+  voicesForModel, estimateLiveCost, prepareLiveSegments, scriptLength, setup,
 } from "../app/lib/gemini4-live-protocol.mjs";
 import { collectLive, connectLive, describeLiveTransportError } from "../app/lib/gemini4-live-session.mjs";
 
@@ -213,7 +213,7 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
       throw new LiveError("INVALID_MODEL", "请选择 Gemini 4 Live 或 Gemini Live 1。");
     }
     model = typeof body.model === "string" ? body.model : LIVE_MODEL;
-    voice = typeof body.voice === "string" ? body.voice : VOICES[0].id;
+    voice = typeof body.voice === "string" ? body.voice : voicesForModel(model)[0].id;
     setup(voice, model);
     if (!probe) {
       if (typeof body.text !== "string") throw new LiveError("INVALID_TEXT", "请输入哈萨克语稿件。");
