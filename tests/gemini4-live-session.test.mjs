@@ -134,7 +134,8 @@ test("background thinking waits for IDLE before sending the next manuscript segm
   socket.emit({ serverContent: { outputTranscription: { text: "лем." }, turnComplete: true, interactionStatus: "IDLE" } });
   await tick();
   assert.equal(socket.sent.length, 3);
-  socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] }, outputAudioTranscription: { text: "Хабар." }, interactionStatus: "IDLE" } });
+  // The server event uses outputTranscription; outputAudioTranscription is only a setup field.
+  socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] }, outputTranscription: { text: "Хабар." }, turnComplete: true, interactionStatus: "IDLE" } });
   const result = await task;
   assert.deepEqual(result.transcripts, ["Сәлем.", "Хабар."]);
   assert.equal(result.bytes, 4);
