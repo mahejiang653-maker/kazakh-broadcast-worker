@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import {
   LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS,
@@ -7,11 +6,10 @@ import {
 import { collectLive, connectLive, describeLiveTransportError } from "../app/lib/gemini4-live-session.mjs";
 
 export type GeminiLiveEnv = {
-  GEMINI4_LIVE_ACCESS_TOKEN?: string;
   GEMINI_API_KEY?: string;
 };
 
-type Budget = { day: string; attempts: number; active?: { id: string; expires: number } };
+type Budget = { day: string; attempts: number; probes?: number; active?: { id: string; expires: number } };
 type BudgetTransaction = {
   get<T>(key: string): Promise<T | undefined>;
   put<T>(key: string, value: T): Promise<void>;
@@ -21,6 +19,7 @@ export type LiveStorage = {
 };
 const BUDGET_KEY = "gemini4-live-budget-v1";
 const DAILY_ATTEMPTS = 8;
+const DAILY_PROBES = 8;
 const MAX_BODY_BYTES = 48_000;
 const responseHeaders = { "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff" };
 
@@ -28,7 +27,7 @@ export function liveStatus(env: GeminiLiveEnv) {
   return Response.json({
     model: LIVE_MODEL, models: [LIVE_MODEL, LIVE_1_MODEL], jurisdiction: "eu",
     configured: Boolean(env.GEMINI_API_KEY?.trim()),
-    accessConfigured: Boolean(env.GEMINI4_LIVE_ACCESS_TOKEN?.length && env.GEMINI4_LIVE_ACCESS_TOKEN.length >= 32),
+    accessRequired: false, dailyAttempts: DAILY_ATTEMPTS, dailyProbes: DAILY_PROBES,
     maxCharacters: MAX_SCRIPT_CHARACTERS, maxSegments: MAX_SEGMENTS, maxAudioSeconds: MAX_AUDIO_SECONDS,
   }, { headers: responseHeaders });
 }
@@ -37,17 +36,10 @@ function problem(status: number, code: string, error: string) {
   return Response.json({ code, error }, { status, headers: responseHeaders });
 }
 
-export function guardLiveRequest(request: Request, env: GeminiLiveEnv): Response | null {
+export function guardLiveRequest(request: Request): Response | null {
   if (request.method !== "POST") return problem(405, "INVALID_METHOD", "请使用 POST。");
   const origin = request.headers.get("Origin");
   if (origin && origin !== new URL(request.url).origin) return problem(403, "INVALID_ORIGIN", "该操作仅限本站。");
-  const expected = env.GEMINI4_LIVE_ACCESS_TOKEN;
-  if (!expected || expected.length < 32) return problem(503, "AUTH_UNCONFIGURED", "Gemini 4 Live 访问令牌尚未配置。");
-  const authorization = request.headers.get("Authorization") ?? "";
-  const hash = (value: string) => createHash("sha256").update(value).digest();
-  if (authorization.length > 512 || !timingSafeEqual(hash(authorization), hash(`Bearer ${expected}`))) {
-    return problem(401, "UNAUTHORIZED", "Gemini 4 Live 访问令牌无效。");
-  }
   return null;
 }
 
@@ -83,7 +75,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function reserve(storage: LiveStorage) {
+async function reserve(storage: LiveStorage, probe = false) {
   return storage.transaction(async tx => {
     const now = Date.now();
     const day = new Date(now).toISOString().slice(0, 10);
@@ -92,9 +84,10 @@ async function reserve(storage: LiveStorage) {
       return { error: problem(409, "GENERATION_BUSY", "已有音频正在生成。") };
     }
     const attempts = previous?.day === day ? previous.attempts : 0;
-    if (attempts >= DAILY_ATTEMPTS) return { error: problem(429, "DAILY_LIMIT", "今日 Live 模型本站共用生成额度已用完。") };
+    const probes = previous?.day === day ? previous.probes ?? 0 : 0;
+    if (probe ? probes >= DAILY_PROBES : attempts >= DAILY_ATTEMPTS) return { error: problem(429, "DAILY_LIMIT", probe ? "今日 Live 连接检查额度已用完。" : "今日 Live 模型本站共用生成额度已用完。") };
     const id = crypto.randomUUID();
-    await tx.put<Budget>(BUDGET_KEY, { day, attempts: attempts + 1, active: { id, expires: now + 600_000 } });
+    await tx.put<Budget>(BUDGET_KEY, { day, attempts: attempts + (probe ? 0 : 1), probes: probes + (probe ? 1 : 0), active: { id, expires: now + 600_000 } });
     return { id };
   });
 }
@@ -102,7 +95,7 @@ async function reserve(storage: LiveStorage) {
 async function release(storage: LiveStorage, id: string) {
   await storage.transaction(async tx => {
     const budget = await tx.get<Budget>(BUDGET_KEY);
-    if (budget?.active?.id === id) await tx.put<Budget>(BUDGET_KEY, { day: budget.day, attempts: budget.attempts });
+    if (budget?.active?.id === id) await tx.put<Budget>(BUDGET_KEY, { day: budget.day, attempts: budget.attempts, probes: budget.probes ?? 0 });
   });
 }
 
@@ -198,7 +191,7 @@ function streamLive(request: Request, apiKey: string, model: string, voice: stri
 }
 
 export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, storage: LiveStorage) {
-  const blocked = guardLiveRequest(request, env);
+  const blocked = guardLiveRequest(request);
   if (blocked) return blocked;
   const path = new URL(request.url).pathname;
   if (path !== LIVE_PATH + "/generate" && path !== LIVE_PATH + "/probe") {
@@ -212,7 +205,8 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
 
   let voice: string;
   let model: string;
-  let segments: string[];
+  let segments: string[] = [];
+  const probe = path === LIVE_PATH + "/probe";
   try {
     const body = await readBody(request);
     if (body.model !== undefined && (typeof body.model !== "string" || !isLiveModel(body.model))) {
@@ -221,17 +215,22 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
     model = typeof body.model === "string" ? body.model : LIVE_MODEL;
     voice = typeof body.voice === "string" ? body.voice : VOICES[0].id;
     setup(voice, model);
-    if (path === LIVE_PATH + "/probe") return probeLive(apiKey, model, voice, request.signal);
-    if (typeof body.text !== "string") throw new LiveError("INVALID_TEXT", "请输入哈萨克语稿件。");
-    segments = prepareLiveSegments(body.text, body.mode, body.segments);
+    if (!probe) {
+      if (typeof body.text !== "string") throw new LiveError("INVALID_TEXT", "请输入哈萨克语稿件。");
+      segments = prepareLiveSegments(body.text, body.mode, body.segments);
+    }
   } catch (error) {
     return Response.json(safeError(error), { status: 400, headers: responseHeaders });
   }
 
   if (request.signal.aborted) return problem(499, "CANCELLED", "请求已取消。");
-  const attempt = await reserve(storage).catch(() => null);
+  const attempt = await reserve(storage, probe).catch(() => null);
   if (!attempt) return problem(503, "BUDGET_UNAVAILABLE", "无法确认 Gemini 4 Live 生成额度。");
   if (attempt.error) return attempt.error;
 
+  if (probe) {
+    try { return await probeLive(apiKey, model, voice, request.signal); }
+    finally { try { await release(storage, attempt.id); } catch { /* Lease expires automatically. */ } }
+  }
   return streamLive(request, apiKey, model, voice, segments, storage, attempt.id);
 }
