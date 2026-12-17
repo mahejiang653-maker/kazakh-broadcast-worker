@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES, LIVE_1_VOICES, voicesForModel, liveVoiceLabel,
+  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, liveLimits, VOICES, LIVE_1_VOICES, voicesForModel, liveVoiceLabel,
   liveTranscriptStatus, prepareLiveSegments, scriptLength,
 } from "../lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../lib/gemini4-live-stream.mjs";
@@ -69,9 +69,10 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
     };
   }, []);
 
+  const { maxCharacters } = liveLimits(model);
   const characters = scriptLength(sourceText);
   const canRequest = Boolean(status && status !== "unavailable" && status.configured && !busy);
-  const canGenerate = canRequest && Boolean(sourceText.trim()) && characters <= MAX_SCRIPT_CHARACTERS;
+  const canGenerate = canRequest && Boolean(sourceText.trim()) && characters <= maxCharacters;
 
   async function submit(action: "probe" | "generate") {
     if (request.current || (action === "generate" ? !canGenerate : !canRequest)) return;
@@ -81,7 +82,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
     setError("");
     setPhase(action === "probe" ? "正在检查 Google WebSocket…" : `正在连接 ${modelName}…`);
     try {
-      const source = action === "generate" ? prepareLiveSegments(sourceText, mode) : [];
+      const source = action === "generate" ? prepareLiveSegments(sourceText, mode, [], model) : [];
       const response = await fetch(LIVE_PATH + "/" + action, {
         method: "POST",
         redirect: "error",
@@ -105,7 +106,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
           const progress = "正在生成第 " + event.segment + " / " + event.total + " 段";
           setPhase(event.type === "receiving" ? progress + " · 已接收 " + event.seconds?.toFixed(1) + " 秒" : progress);
         }
-      });
+      }, model);
       if (controller.signal.aborted) return;
       if (metadata.model !== model || metadata.voice !== voice || metadata.segmentSeconds.length !== source.length) {
         throw new LiveError("STREAM_INTEGRITY", "音频返回的模型、音色或段数与提交内容不一致。");
@@ -165,10 +166,10 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
         </div>
       </div>
 
-      {(error || phase || connectionText || characters > MAX_SCRIPT_CHARACTERS) ? (
+      {(error || phase || connectionText || characters > maxCharacters) ? (
         <div className="gemini-live-status" role="status">
           {connectionText && <p>{connectionText}</p>}
-          {characters > MAX_SCRIPT_CHARACTERS && <p>{modelName} 单稿上限为 5000 字符。</p>}
+          {characters > maxCharacters && <p>{modelName} 单稿上限为 {maxCharacters.toLocaleString("zh-CN")} 字符。</p>}
           {phase && <p>{phase}</p>}
           {error && <p className="error-message" role="alert">{error}</p>}
         </div>
