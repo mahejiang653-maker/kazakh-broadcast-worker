@@ -128,7 +128,10 @@ test("background thinking waits for IDLE before sending the next manuscript segm
   socket.emit({ serverContent: { modelTurn: { parts: [{ thought: true, text: "hidden" }] }, turnComplete: true, interactionStatus: "IN_PROGRESS" } });
   await tick();
   assert.equal(socket.sent.length, 2);
-  socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] }, outputAudioTranscription: { text: "Сәлем." }, turnComplete: true, interactionStatus: "IDLE" } });
+  // Transcription can arrive independently from the audio and the final IDLE.
+  socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] } } });
+  socket.emit({ serverContent: { outputTranscription: { text: "Сә" } } });
+  socket.emit({ serverContent: { outputTranscription: { text: "лем." }, turnComplete: true, interactionStatus: "IDLE" } });
   await tick();
   assert.equal(socket.sent.length, 3);
   socket.emit({ serverContent: { modelTurn: { parts: [audioPart()] }, outputAudioTranscription: { text: "Хабар." }, interactionStatus: "IDLE" } });
