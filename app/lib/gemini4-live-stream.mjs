@@ -2,7 +2,7 @@ import { LiveError, LIVE_MODEL, liveLimits, SAMPLE_RATE } from "./gemini4-live-p
 
 /**
  * @typedef {{ type: "done", bytes: number, transcripts: string[], segmentSeconds: number[],
- *   elapsedMs: number, firstAudioMs: number | null, durationSeconds: number, model: string, voice: string,
+ *   elapsedMs: number, firstAudioMs: number | null, durationSeconds: number, model: string, voice: string, thinkingLevel?: string,
  *   cost: { usd: number, basis: "google-usage" | "duration-estimate" } }} LiveDone
  * @typedef {{ type: string, segment?: number, total?: number, seconds?: number, elapsedMs?: number }} LiveProgress
  */
