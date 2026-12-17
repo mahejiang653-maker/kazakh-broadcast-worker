@@ -2,12 +2,12 @@ export const LIVE_MODEL = "gemini-4-live";
 export const LIVE_1_MODEL = "gemini-live-1";
 export function isLiveModel(model) { return model === LIVE_MODEL || model === LIVE_1_MODEL; }
 export const VOICES = [
-  { id: "Charon", label: "Charon · 资讯播报" },
-  { id: "Iapetus", label: "Iapetus · 清晰" },
-  { id: "Schedar", label: "Schedar · 平稳" },
-  { id: "Algieba", label: "Algieba · 顺滑" },
-  { id: "Rasalgethi", label: "Rasalgethi · 资讯播报" },
-  { id: "Puck", label: "Puck · 明快" },
+  { id: "Charon", label: "Charon · 资讯播报", gender: "male" },
+  { id: "Iapetus", label: "Iapetus · 清晰", gender: "male" },
+  { id: "Schedar", label: "Schedar · 平稳", gender: "male" },
+  { id: "Algieba", label: "Algieba · 顺滑", gender: "male" },
+  { id: "Rasalgethi", label: "Rasalgethi · 资讯播报", gender: "male" },
+  { id: "Puck", label: "Puck · 明快", gender: "male" },
 ];
 // Official named presets, curated by published voice characteristics for Kazakh news.
 export const LIVE_1_VOICES = [
@@ -32,6 +32,15 @@ export const LIVE_1_VOICES = [
   { id: "Aoede", label: "Aoede · 轻盈", gender: "female" },
   { id: "Zephyr", label: "Zephyr · 明亮", gender: "female" },
 ];
+// Display-only suffix; never modify a provider voice ID.
+export function voiceDisplayName(name, gender) {
+  const marker = gender === "male" ? "（男）" : gender === "female" ? "（女）" : "";
+  return marker && !/[（(][男女][）)]$/.test(name) ? name + marker : name;
+}
+export function liveVoiceLabel(voice) {
+  const prefix = voiceDisplayName(voice.id, voice.gender);
+  return voice.label.startsWith(voice.id) ? prefix + voice.label.slice(voice.id.length) : prefix + " · " + voice.label;
+}
 export function voicesForModel(model) {
   return model === LIVE_1_MODEL ? LIVE_1_VOICES : VOICES;
 }

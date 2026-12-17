@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES, LIVE_1_VOICES, voicesForModel,
+  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, MAX_SCRIPT_CHARACTERS, VOICES, LIVE_1_VOICES, voicesForModel, liveVoiceLabel,
   liveTranscriptStatus, prepareLiveSegments, scriptLength,
 } from "../lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../lib/gemini4-live-stream.mjs";
@@ -148,12 +148,12 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
           <select id="gemini-live-voice" value={voice} disabled={busy} onChange={event => setVoice(event.target.value)}>
             {model === LIVE_1_MODEL ? <>
               <optgroup label="男性音色 · 10 种">
-                {LIVE_1_VOICES.filter(item => item.gender === "male").map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                {LIVE_1_VOICES.filter(item => item.gender === "male").map(item => <option key={item.id} value={item.id}>{liveVoiceLabel(item)}</option>)}
               </optgroup>
               <optgroup label="女性音色 · 10 种">
-                {LIVE_1_VOICES.filter(item => item.gender === "female").map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                {LIVE_1_VOICES.filter(item => item.gender === "female").map(item => <option key={item.id} value={item.id}>{liveVoiceLabel(item)}</option>)}
               </optgroup>
-            </> : VOICES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </> : VOICES.map(item => <option key={item.id} value={item.id}>{liveVoiceLabel(item)}</option>)}
           </select>
         </div>
         <div className="field-block">

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { collectLive, connectLive, LIVE_UPGRADE_URL } from "../app/lib/gemini4-live-session.mjs";
-import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, voicesForModel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
+import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, voicesForModel, voiceDisplayName, liveVoiceLabel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../app/lib/gemini4-live-stream.mjs";
 
 class FakeSocket extends EventTarget {
@@ -63,6 +63,21 @@ test("Live 1 has 10 official male and 10 female presets without changing Gemini 
   assert.match(setup("Charon", LIVE_MODEL).setup.systemInstruction.parts[0].text, /single male newsreader/);
   assert.throws(() => setup("Erinome", LIVE_MODEL), { code: "INVALID_VOICE" });
   assert.throws(() => setup("Puck", LIVE_1_MODEL), { code: "INVALID_VOICE" });
+});
+
+test("voice labels mark gender without changing provider voice IDs", () => {
+  assert.equal(voiceDisplayName("Charon", "male"), "Charon（男）");
+  assert.equal(voiceDisplayName("Kore", "female"), "Kore（女）");
+  assert.equal(voiceDisplayName("Kore（女）", "female"), "Kore（女）");
+  assert.equal(voiceDisplayName("Unknown", undefined), "Unknown");
+  assert.equal(liveVoiceLabel({ id: "Charon", gender: "male", label: "Charon · 资讯播报" }), "Charon（男） · 资讯播报");
+  for (const model of [LIVE_MODEL, LIVE_1_MODEL]) {
+    for (const voice of voicesForModel(model)) {
+      assert.ok(["male", "female"].includes(voice.gender));
+      assert.ok(liveVoiceLabel(voice).startsWith(voice.id + (voice.gender === "male" ? "（男）" : "（女）")));
+      assert.equal(setup(voice.id, model).setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, voice.id);
+    }
+  }
 });
 
 test("transcript comparison separates tokenization from text mismatches and missing output", () => {
