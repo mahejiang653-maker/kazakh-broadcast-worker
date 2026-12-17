@@ -9,6 +9,32 @@ export const VOICES = [
   { id: "Rasalgethi", label: "Rasalgethi · 资讯播报" },
   { id: "Puck", label: "Puck · 明快" },
 ];
+// Official named presets, curated by published voice characteristics for Kazakh news.
+export const LIVE_1_VOICES = [
+  { id: "Charon", label: "Charon · 资讯播报", gender: "male" },
+  { id: "Iapetus", label: "Iapetus · 清晰", gender: "male" },
+  { id: "Schedar", label: "Schedar · 平稳", gender: "male" },
+  { id: "Rasalgethi", label: "Rasalgethi · 资讯播报", gender: "male" },
+  { id: "Algieba", label: "Algieba · 顺滑", gender: "male" },
+  { id: "Sadaltager", label: "Sadaltager · 知识型", gender: "male" },
+  { id: "Alnilam", label: "Alnilam · 坚定", gender: "male" },
+  { id: "Orus", label: "Orus · 坚定", gender: "male" },
+  { id: "Achird", label: "Achird · 亲和", gender: "male" },
+  { id: "Umbriel", label: "Umbriel · 从容", gender: "male" },
+  { id: "Erinome", label: "Erinome · 清晰", gender: "female" },
+  { id: "Despina", label: "Despina · 顺滑", gender: "female" },
+  { id: "Gacrux", label: "Gacrux · 成熟", gender: "female" },
+  { id: "Kore", label: "Kore · 坚定", gender: "female" },
+  { id: "Sulafat", label: "Sulafat · 温暖", gender: "female" },
+  { id: "Vindemiatrix", label: "Vindemiatrix · 温柔", gender: "female" },
+  { id: "Achernar", label: "Achernar · 柔和", gender: "female" },
+  { id: "Callirrhoe", label: "Callirrhoe · 从容", gender: "female" },
+  { id: "Aoede", label: "Aoede · 轻盈", gender: "female" },
+  { id: "Zephyr", label: "Zephyr · 明亮", gender: "female" },
+];
+export function voicesForModel(model) {
+  return model === LIVE_1_MODEL ? LIVE_1_VOICES : VOICES;
+}
 export const LIVE_PATH = "/api/gemini4-live";
 export const SAMPLE_RATE = 24_000;
 export const PCM_BYTES_PER_SECOND = SAMPLE_RATE * 2;
@@ -38,7 +64,14 @@ export class LiveError extends Error {
 
 export function setup(voice, model = LIVE_MODEL, { probe = false } = {}) {
   if (!isLiveModel(model)) throw new LiveError("INVALID_MODEL", "请选择支持文本朗读的 Live 模型。");
-  if (!VOICES.some(item => item.id === voice)) throw new LiveError("INVALID_VOICE", "请选择列表中的官方预设音色。");
+  const selectedVoice = voicesForModel(model).find(item => item.id === voice);
+  if (!selectedVoice) throw new LiveError("INVALID_VOICE", "请选择当前模型列表中的官方预设音色。");
+  // Preserve the original Gemini 4 Live behavior. For Live 1, let the selected
+  // preset determine its natural register and age, including female voices.
+  const narration = model === LIVE_1_MODEL
+    ? NARRATION.replace("single male newsreader, aged about 30–40", "single newsreader")
+        .replace("same speaker, age, natural mid-low register and pace", "selected speaker, natural vocal register and pace")
+    : NARRATION;
   return {
     setup: {
       model: `models/${model}`,
@@ -50,7 +83,7 @@ export function setup(voice, model = LIVE_MODEL, { probe = false } = {}) {
           voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
         },
       },
-      ...(!probe && { systemInstruction: { parts: [{ text: NARRATION }] } }),
+      ...(!probe && { systemInstruction: { parts: [{ text: narration }] } }),
       outputAudioTranscription: {},
     },
   };
