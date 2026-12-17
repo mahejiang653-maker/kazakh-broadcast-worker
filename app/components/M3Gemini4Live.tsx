@@ -8,7 +8,7 @@ import {
 import { readLiveStream } from "../lib/gemini4-live-stream.mjs";
 
 type Mode = "auto" | "whole";
-type Status = { configured: boolean; accessConfigured: boolean };
+type Status = { configured: boolean };
 type Result = {
   url: string;
   source: string[];
@@ -40,7 +40,6 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
   const [status, setStatus] = useState<Status | "unavailable" | null>(null);
   const [voice, setVoice] = useState<string>(VOICES[0].id);
   const [mode, setMode] = useState<Mode>("auto");
-  const [token, setToken] = useState("");
   const [phase, setPhase] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -58,7 +57,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
       })
       .then(payload => {
         if (!controller.signal.aborted) {
-          setStatus({ configured: payload.configured === true, accessConfigured: payload.accessConfigured === true });
+          setStatus({ configured: payload.configured === true });
         }
       })
       .catch(() => { if (!controller.signal.aborted) setStatus("unavailable"); });
@@ -71,8 +70,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
   }, []);
 
   const characters = scriptLength(sourceText);
-  const canRequest = Boolean(status && status !== "unavailable" && status.configured &&
-    status.accessConfigured && token.trim().length >= 32 && !busy);
+  const canRequest = Boolean(status && status !== "unavailable" && status.configured && !busy);
   const canGenerate = canRequest && Boolean(sourceText.trim()) && characters <= MAX_SCRIPT_CHARACTERS;
 
   async function submit(action: "probe" | "generate") {
@@ -87,7 +85,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
       const response = await fetch(LIVE_PATH + "/" + action, {
         method: "POST",
         redirect: "error",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token.trim() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model, voice, ...(action === "generate" && { text: sourceText, mode }) }),
         signal: controller.signal,
       });
@@ -140,8 +138,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
 
   const connectionText = status === null ? "正在检查服务配置…" :
     status === "unavailable" ? "无法读取 Live 服务配置，请刷新页面。" :
-    !status.configured ? "Worker 尚未读取到 GEMINI_API_KEY。" :
-    !status.accessConfigured ? "请在正式 Worker 的 Variables and Secrets 中配置 GEMINI4_LIVE_ACCESS_TOKEN。" : "";
+    !status.configured ? "Worker 尚未读取到 GEMINI_API_KEY。" : "";
 
   return (
     <div aria-label={`M3 ${modelName}`}>
@@ -158,11 +155,6 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
             <option value="auto">自动分段 · 同一会话</option>
             <option value="whole">整篇生成</option>
           </select>
-        </div>
-        <div className="field-block">
-          <label htmlFor="gemini-live-token">Live 共用访问令牌</label>
-          <input id="gemini-live-token" type="password" autoComplete="off" value={token}
-            maxLength={505} disabled={busy} onChange={event => { setToken(event.target.value); setError(""); }} />
         </div>
       </div>
 
