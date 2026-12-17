@@ -102,7 +102,7 @@ jobs:
           const fs = require("node:fs");
           const html = fs.readFileSync("/tmp/m3-homepage.html", "utf8");
           const status = JSON.parse(fs.readFileSync("/tmp/gemini4-live-status.json", "utf8"));
-          if (!html.includes("<strong>Gemini 4 Live</strong>") || !html.includes("<strong>Gemini Live 1</strong>") || status.model !== "gemini-4-live" || !status.models?.includes("gemini-live-1") || status.jurisdiction !== "eu" || status.accessRequired !== false || status.dailyAttempts !== 8 || status.dailyProbes !== 8) {
+          if (!html.includes("<strong>Gemini 4 Live</strong>") || !html.includes("<strong>Gemini Live 1</strong>") || status.model !== "gemini-4-live" || !status.models?.includes("gemini-live-1") || status.jurisdiction !== "eu" || status.accessRequired !== false || status.dailyAttempts !== 8 || status.dailyProbes !== 8 || status.modelLimits?.["gemini-live-1"]?.maxCharacters !== 15000 || status.modelLimits?.["gemini-4-live"]?.maxCharacters !== 5000) {
             throw new Error("Gemini 4 Live is missing from the deployed M3 studio.");
           }
           console.log("Both Live models verified; no access token required; daily safety limits active.");

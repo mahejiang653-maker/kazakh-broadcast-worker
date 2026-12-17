@@ -6,7 +6,7 @@ import PiperLocalStudio from "./components/PiperLocalStudio";
 import FishS21TestStudio from "./components/FishS21TestStudio";
 import HiggsStudio from "./components/HiggsStudio";
 import M3Gemini4Live from "./components/M3Gemini4Live";
-import { LIVE_MODEL, LIVE_1_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength, voiceDisplayName } from "./lib/gemini4-live-protocol.mjs";
+import { LIVE_MODEL, LIVE_1_MODEL, liveLimits, scriptLength, voiceDisplayName } from "./lib/gemini4-live-protocol.mjs";
 import { M3LivePreview, M3LiveError, receiveM3LiveAudio, type M3LiveTimings } from "./lib/m3-live-client";
 import { M3_VERSION, prepareM3Text, type M3TextMode, type M3DiagnosticMode } from "./lib/m3-script";
 import { auditM3Transcript, type M3TranscriptAudit } from "./lib/m3-transcript-audit";
@@ -384,7 +384,7 @@ export default function Home() {
   );
   const isGemini4Live = engine === "gemini" && (geminiModel === LIVE_MODEL || geminiModel === LIVE_1_MODEL);
   const characterCount = engine === "higgs" ? Array.from(text.trim()).length : isGemini4Live ? scriptLength(text) : text.length;
-  const characterLimit = engine === "higgs" ? 6000 : isGemini4Live ? MAX_SCRIPT_CHARACTERS : MAX_CHARACTERS;
+  const characterLimit = engine === "higgs" ? 6000 : isGemini4Live ? liveLimits(geminiModel).maxCharacters : MAX_CHARACTERS;
   const [geminiVoices, setGeminiVoices] = useState<GeminiVoice[]>([
     M3_CURRENT_ANCHOR,
     ...GEMINI_NAMED_VOICES,

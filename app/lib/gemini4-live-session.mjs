@@ -1,6 +1,6 @@
 import {
-  LiveError, MAX_PCM_BYTES, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS,
-  PCM_BYTES_PER_SECOND, scriptLength, setup, turn, wav,
+  LiveError, LIVE_MODEL, liveLimits,
+  PCM_BYTES_PER_SECOND, scriptLength, setup, turn, wav, wavHeader,
 } from "./gemini4-live-protocol.mjs";
 
 export const LIVE_UPGRADE_URL = "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -81,16 +81,18 @@ function readAudio(part) {
  */
 export function collectLive(socket, texts, voice, options = {}) {
   const {
-    model, signal, onEvent = () => {},
-    timeoutMs = SESSION_TIMEOUT_MS, idleTimeoutMs = IDLE_TIMEOUT_MS,
-    setupTimeoutMs = SETUP_TIMEOUT_MS, maxPcmBytes = MAX_PCM_BYTES,
+    model = LIVE_MODEL, signal, onEvent = () => {},
+    timeoutMs = liveLimits(model).sessionTimeoutMs, idleTimeoutMs = IDLE_TIMEOUT_MS,
+    setupTimeoutMs = SETUP_TIMEOUT_MS, maxPcmBytes = liveLimits(model).maxPcmBytes,
+    chunkedAudio = false,
   } = typeof options === "number" ? { timeoutMs: options } : options;
-  if (!Array.isArray(texts) || texts.length > MAX_SEGMENTS ||
+  const limits = liveLimits(model);
+  if (!Array.isArray(texts) || texts.length > limits.maxSegments ||
       texts.some(text => typeof text !== "string") ||
-      texts.reduce((sum, text) => sum + scriptLength(text), 0) > MAX_SCRIPT_CHARACTERS) {
+      texts.reduce((sum, text) => sum + scriptLength(text), 0) > limits.maxCharacters) {
     throw new LiveError("INVALID_TEXT", "稿件超出实验版长度或段数限制。");
   }
-  const turns = texts.map(turn);
+  const turns = texts.map(text => turn(text, model));
   const initial = setup(voice, model, { probe: !turns.length });
   const started = performance.now();
 
@@ -132,17 +134,18 @@ export function collectLive(socket, texts, voice, options = {}) {
       }
       try {
         let audio = null;
-        if (bytes) {
+        const audioChunks = chunkedAudio && bytes ? [wavHeader(bytes, model), ...chunks] : null;
+        if (bytes && !chunkedAudio) {
           const pcm = new Uint8Array(bytes);
           let offset = 0;
           for (const chunk of chunks) {
             pcm.set(chunk, offset);
             offset += chunk.length;
           }
-          audio = wav(pcm);
+          audio = wav(pcm, model);
         }
         resolve({
-          audio, transcripts, usage, segmentSeconds, bytes, firstAudioMs,
+          audio, audioChunks, transcripts, usage, segmentSeconds, bytes, firstAudioMs,
           durationSeconds: bytes / PCM_BYTES_PER_SECOND,
           elapsedMs: Math.round(performance.now() - started),
           setupComplete: true,
@@ -244,7 +247,7 @@ export function collectLive(socket, texts, voice, options = {}) {
         }
       }
       transcript += content.outputTranscription?.text ?? "";
-      if (transcript.length > 2 * MAX_SCRIPT_CHARACTERS) {
+      if (transcript.length > 2 * limits.maxCharacters) {
         fail("TRANSCRIPT_LIMIT", "转录超出了本次实验的长度限制。");
         return;
       }

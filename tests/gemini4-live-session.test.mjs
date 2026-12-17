@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { collectLive, connectLive, LIVE_UPGRADE_URL } from "../app/lib/gemini4-live-session.mjs";
-import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, voicesForModel, voiceDisplayName, liveVoiceLabel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
+import { LIVE_1_VOICES, LIVE_1_MODEL, LIVE_MODEL, liveLimits, voicesForModel, voiceDisplayName, liveVoiceLabel, AUTO_SEGMENT_CHARACTERS, MAX_SEGMENTS, estimateLiveCost, liveTranscriptStatus, prepareLiveSegments, scriptLength, setup, wav } from "../app/lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../app/lib/gemini4-live-stream.mjs";
 
 class FakeSocket extends EventTarget {
@@ -78,6 +78,30 @@ test("voice labels mark gender without changing provider voice IDs", () => {
       assert.equal(setup(voice.id, model).setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, voice.id);
     }
   }
+});
+
+test("Live 1 accepts 15000 characters without increasing Gemini 4 Live limits", async () => {
+  const text = "Сәлем. ".repeat(2200).slice(0, 15000);
+  assert.equal(scriptLength(text), 15000);
+  assert.equal(liveLimits(LIVE_MODEL).maxCharacters, 5000);
+  assert.equal(liveLimits(LIVE_1_MODEL).maxCharacters, 15000);
+  assert.equal(liveLimits(LIVE_1_MODEL).maxAudioSeconds, 1800);
+  assert.throws(() => prepareLiveSegments(text, "auto"), { code: "INVALID_TEXT" });
+  assert.throws(() => prepareLiveSegments(text + "а", "auto", [], LIVE_1_MODEL), { code: "INVALID_TEXT" });
+  const segments = prepareLiveSegments(text, "auto", [], LIVE_1_MODEL);
+  assert.equal(segments.join(""), text);
+  assert.ok(segments.length <= 15);
+  assert.ok(segments.every(part => scriptLength(part) <= 1500));
+  assert.deepEqual(prepareLiveSegments(text, "whole", [], LIVE_1_MODEL), [text]);
+  const socket = new FakeSocket();
+  const task = collectLive(socket, [text], "Charon", { model: LIVE_1_MODEL, chunkedAudio: true });
+  socket.emit({ setupComplete: {} });
+  sendFinal(socket, text);
+  const result = await task;
+  assert.equal(result.audio, null);
+  assert.equal(result.bytes, 2);
+  assert.deepEqual(Buffer.concat(result.audioChunks.map(chunk => Buffer.from(chunk))), Buffer.from(wav(new Uint8Array(2))));
+  assert.equal(result.transcripts[0], text);
 });
 
 test("transcript comparison separates tokenization from text mismatches and missing output", () => {

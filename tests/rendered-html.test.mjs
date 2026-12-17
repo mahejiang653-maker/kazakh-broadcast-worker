@@ -83,6 +83,8 @@ test("production Live models use the EU route without a user access token", asyn
   assert.equal(statusBody.dailyAttempts, 8);
   assert.equal(statusBody.dailyProbes, 8);
   assert.equal(statusBody.maxCharacters, 5000);
+  assert.equal(statusBody.modelLimits["gemini-4-live"].maxCharacters, 5000);
+  assert.equal(statusBody.modelLimits["gemini-live-1"].maxCharacters, 15000);
   assert.equal((await send("/generate", {}, { method: "POST" })).status, 503);
   assert.equal((await send("/baseline", env, { method: "POST" })).status, 404);
   assert.equal((await send("/generate", env, {
