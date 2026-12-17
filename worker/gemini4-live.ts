@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import {
-  LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS,
+  LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS, liveLimits,
   voicesForModel, estimateLiveCost, prepareLiveSegments, scriptLength, setup,
 } from "../app/lib/gemini4-live-protocol.mjs";
 import { collectLive, connectLive, describeLiveTransportError } from "../app/lib/gemini4-live-session.mjs";
@@ -20,7 +20,7 @@ export type LiveStorage = {
 const BUDGET_KEY = "gemini4-live-budget-v1";
 const DAILY_ATTEMPTS = 8;
 const DAILY_PROBES = 8;
-const MAX_BODY_BYTES = 48_000;
+const MAX_BODY_BYTES = 160_000;
 const responseHeaders = { "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff" };
 
 export function liveStatus(env: GeminiLiveEnv) {
@@ -29,6 +29,7 @@ export function liveStatus(env: GeminiLiveEnv) {
     configured: Boolean(env.GEMINI_API_KEY?.trim()),
     accessRequired: false, dailyAttempts: DAILY_ATTEMPTS, dailyProbes: DAILY_PROBES,
     maxCharacters: MAX_SCRIPT_CHARACTERS, maxSegments: MAX_SEGMENTS, maxAudioSeconds: MAX_AUDIO_SECONDS,
+    modelLimits: { [LIVE_MODEL]: liveLimits(LIVE_MODEL), [LIVE_1_MODEL]: liveLimits(LIVE_1_MODEL) },
   }, { headers: responseHeaders });
 }
 
@@ -75,7 +76,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function reserve(storage: LiveStorage, probe = false) {
+async function reserve(storage: LiveStorage, probe = false, model = LIVE_MODEL) {
   return storage.transaction(async tx => {
     const now = Date.now();
     const day = new Date(now).toISOString().slice(0, 10);
@@ -87,7 +88,7 @@ async function reserve(storage: LiveStorage, probe = false) {
     const probes = previous?.day === day ? previous.probes ?? 0 : 0;
     if (probe ? probes >= DAILY_PROBES : attempts >= DAILY_ATTEMPTS) return { error: problem(429, "DAILY_LIMIT", probe ? "今日 Live 连接检查额度已用完。" : "今日 Live 模型本站共用生成额度已用完。") };
     const id = crypto.randomUUID();
-    await tx.put<Budget>(BUDGET_KEY, { day, attempts: attempts + (probe ? 0 : 1), probes: probes + (probe ? 1 : 0), active: { id, expires: now + 600_000 } });
+    await tx.put<Budget>(BUDGET_KEY, { day, attempts: attempts + (probe ? 0 : 1), probes: probes + (probe ? 1 : 0), active: { id, expires: now + (probe ? 600_000 : liveLimits(model).sessionTimeoutMs + 50_000) } });
     return { id };
   });
 }
@@ -149,12 +150,12 @@ function streamLive(request: Request, apiKey: string, model: string, voice: stri
         try {
           const socket = await connectLive(apiKey, signal);
           const connectedAt = Date.now();
-          const result = await collectLive(socket, segments, voice, { model, onEvent: (event: object) => send(event), signal });
-          if (!result.audio) throw new LiveError("INCOMPLETE_AUDIO", "未收到所请求的音频。");
-          const audio: Uint8Array = result.audio;
+          const result = await collectLive(socket, segments, voice, { model, onEvent: (event: object) => send(event), signal, chunkedAudio: true });
+          if (!result.audioChunks || !result.bytes) throw new LiveError("INCOMPLETE_AUDIO", "未收到所请求的音频。");
+          const audioChunks: Uint8Array[] = result.audioChunks;
           const cost = estimateLiveCost(result.usage, result.durationSeconds, scriptLength(segments.join("")), segments.length);
           const metadata = {
-            type: "done", bytes: audio.byteLength, transcripts: result.transcripts,
+            type: "done", bytes: result.bytes + 44, transcripts: result.transcripts,
             segmentSeconds: result.segmentSeconds, durationSeconds: result.durationSeconds,
             firstAudioMs: result.firstAudioMs === null ? null : connectedAt - started + result.firstAudioMs,
             elapsedMs: Date.now() - started, model, voice, cost,
@@ -162,8 +163,13 @@ function streamLive(request: Request, apiKey: string, model: string, voice: stri
           // The audio is emitted only after every turn validated. pull() sends
           // one bounded piece at a time so slow clients cannot queue a full WAV.
           frames = (function* () {
-            for (let offset = 0; offset < audio.length; offset += 48_000) {
-              yield { type: "wav", offset, data: Buffer.from(audio.subarray(offset, offset + 48_000)).toString("base64") };
+            let offset = 0;
+            for (const chunk of audioChunks) {
+              for (let index = 0; index < chunk.length; index += 48_000) {
+                const part = chunk.subarray(index, index + 48_000);
+                yield { type: "wav", offset, data: Buffer.from(part).toString("base64") };
+                offset += part.length;
+              }
             }
             yield metadata;
           })();
@@ -217,14 +223,14 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
     setup(voice, model);
     if (!probe) {
       if (typeof body.text !== "string") throw new LiveError("INVALID_TEXT", "请输入哈萨克语稿件。");
-      segments = prepareLiveSegments(body.text, body.mode, body.segments);
+      segments = prepareLiveSegments(body.text, body.mode, body.segments, model);
     }
   } catch (error) {
     return Response.json(safeError(error), { status: 400, headers: responseHeaders });
   }
 
   if (request.signal.aborted) return problem(499, "CANCELLED", "请求已取消。");
-  const attempt = await reserve(storage, probe).catch(() => null);
+  const attempt = await reserve(storage, probe, model).catch(() => null);
   if (!attempt) return problem(503, "BUDGET_UNAVAILABLE", "无法确认 Gemini 4 Live 生成额度。");
   if (attempt.error) return attempt.error;
 
