@@ -92,7 +92,7 @@ jobs:
           console.log('M3 V15 production homepage and backend version verified without Gemini audio request.');
           NODE
 
-      - name: Verify Gemini 4 Live model option and access control
+      - name: Verify both Live model options and public endpoint safeguards
         shell: bash
         run: |
           set -euo pipefail
@@ -102,13 +102,13 @@ jobs:
           const fs = require("node:fs");
           const html = fs.readFileSync("/tmp/m3-homepage.html", "utf8");
           const status = JSON.parse(fs.readFileSync("/tmp/gemini4-live-status.json", "utf8"));
-          if (!html.includes("<strong>Gemini 4 Live</strong>") || status.model !== "gemini-4-live" || status.jurisdiction !== "eu") {
+          if (!html.includes("<strong>Gemini 4 Live</strong>") || !html.includes("<strong>Gemini Live 1</strong>") || status.model !== "gemini-4-live" || !status.models?.includes("gemini-live-1") || status.jurisdiction !== "eu" || status.accessRequired !== false || status.dailyAttempts !== 8 || status.dailyProbes !== 8) {
             throw new Error("Gemini 4 Live is missing from the deployed M3 studio.");
           }
-          console.log("Gemini 4 Live production model verified. Operator access configured:", status.accessConfigured);
+          console.log("Both Live models verified; no access token required; daily safety limits active.");
           NODE
           blocked="$(curl --silent --show-error --max-time 25 -H 'Content-Type: application/json' --data '{}' --output /dev/null --write-out '%{http_code}' "$SITE/api/gemini4-live/generate")"
-          [[ "$blocked" == 401 || "$blocked" == 503 ]]
+          [[ "$blocked" == 400 || "$blocked" == 503 ]]
 
       # This defaults-only deployment was requested without generating test audio.
       - name: Live Edge TTS smoke test
