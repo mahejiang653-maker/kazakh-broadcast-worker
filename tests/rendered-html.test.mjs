@@ -38,17 +38,15 @@ test("renders the Kazakh broadcast page", async () => {
   assert.ok(html.indexOf("<strong>Gemini 4 Live</strong>") < html.indexOf("<strong>Gemini Live 1</strong>"));
 });
 
-test("production Gemini 4 Live uses its own authenticated EU route", async () => {
+test("production Live models use the EU route without a user access token", async () => {
   const { default: worker } = await import("../dist/server/index.js");
   const origin = "https://kazakh-broadcast-worker.example";
   const path = "/api/gemini4-live";
-  const token = "fixture-operator-token-for-test-only";
   const text = "Сәлем тораптастар.";
   const context = { waitUntil() {}, passThroughOnException() {} };
   const send = (route, env, init) => worker.fetch(new Request(origin + path + route, init), env, context);
   let forwarded = 0;
   const env = {
-    GEMINI4_LIVE_ACCESS_TOKEN: token,
     GEMINI_API_KEY: "fixture-key-for-test-only",
     M3_SESSIONS: {
       jurisdiction(region) {
@@ -64,8 +62,11 @@ test("production Gemini 4 Live uses its own authenticated EU route", async () =>
               async fetch(request) {
                 forwarded++;
                 assert.equal(new URL(request.url).pathname, path + "/generate");
-                assert.deepEqual(await request.json(), { model: "gemini-4-live", voice: "Charon", text, mode: "auto" });
-                return new Response("authenticated EU route");
+                assert.equal(request.headers.get("Authorization"), null);
+                const body = await request.json();
+                assert.ok(["gemini-4-live", "gemini-live-1"].includes(body.model));
+                assert.deepEqual(body, { model: body.model, voice: "Charon", text, mode: "auto" });
+                return new Response("public EU route");
               },
             };
           },
@@ -78,22 +79,25 @@ test("production Gemini 4 Live uses its own authenticated EU route", async () =>
   const statusBody = await status.json();
   assert.equal(statusBody.model, "gemini-4-live");
   assert.deepEqual(statusBody.models, ["gemini-4-live", "gemini-live-1"]);
-  assert.equal(statusBody.accessConfigured, true);
+  assert.equal(statusBody.accessRequired, false);
+  assert.equal(statusBody.dailyAttempts, 8);
+  assert.equal(statusBody.dailyProbes, 8);
   assert.equal(statusBody.maxCharacters, 5000);
   assert.equal((await send("/generate", {}, { method: "POST" })).status, 503);
-  assert.equal((await send("/generate", env, { method: "POST" })).status, 401);
   assert.equal((await send("/baseline", env, { method: "POST" })).status, 404);
   assert.equal((await send("/generate", env, {
     method: "POST",
-    headers: { Authorization: "Bearer " + token, Origin: "https://other.example" },
+    headers: { Origin: "https://other.example" },
   })).status, 403);
   assert.equal(forwarded, 0);
 
-  const response = await send("/generate", env, {
-    method: "POST",
-    headers: { Authorization: "Bearer " + token, Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "gemini-4-live", voice: "Charon", text, mode: "auto" }),
-  });
-  assert.equal(await response.text(), "authenticated EU route");
-  assert.equal(forwarded, 1);
+  for (const model of ["gemini-4-live", "gemini-live-1"]) {
+    const response = await send("/generate", env, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ model, voice: "Charon", text, mode: "auto" }),
+    });
+    assert.equal(await response.text(), "public EU route");
+  }
+  assert.equal(forwarded, 2);
 });
