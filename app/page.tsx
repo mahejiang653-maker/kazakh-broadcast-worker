@@ -6,7 +6,7 @@ import PiperLocalStudio from "./components/PiperLocalStudio";
 import FishS21TestStudio from "./components/FishS21TestStudio";
 import HiggsStudio from "./components/HiggsStudio";
 import M3Gemini4Live from "./components/M3Gemini4Live";
-import { LIVE_MODEL, LIVE_1_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength } from "./lib/gemini4-live-protocol.mjs";
+import { LIVE_MODEL, LIVE_1_MODEL, MAX_SCRIPT_CHARACTERS, scriptLength, voiceDisplayName } from "./lib/gemini4-live-protocol.mjs";
 import { M3LivePreview, M3LiveError, receiveM3LiveAudio, type M3LiveTimings } from "./lib/m3-live-client";
 import { M3_VERSION, prepareM3Text, type M3TextMode, type M3DiagnosticMode } from "./lib/m3-script";
 import { auditM3Transcript, type M3TranscriptAudit } from "./lib/m3-transcript-audit";
@@ -469,7 +469,7 @@ export default function Home() {
     const query = geminiVoiceSearch.trim().toLowerCase();
     if (!query) return geminiVoices;
     return geminiVoices.filter((item) =>
-      [item.name, item.description, item.type]
+      [voiceDisplayName(item.name, item.gender), item.description, item.type, item.gender]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
@@ -2061,7 +2061,7 @@ export default function Home() {
                     type="search"
                     value={geminiVoiceSearch}
                     onChange={(event) => setGeminiVoiceSearch(event.target.value)}
-                    placeholder="搜索 Iapetus、Schedar、Charon…"
+                    placeholder="搜索角色名称、男、女…"
                     style={{
                       width: "100%",
                       border: "1px solid var(--line)",
@@ -2098,7 +2098,7 @@ export default function Home() {
                     {filteredGeminiVoices.length ? (
                       filteredGeminiVoices.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.name}
+                          {voiceDisplayName(item.name, item.gender)}
                           {item.description ? ` · ${item.description}` : ""}
                         </option>
                       ))
@@ -2227,7 +2227,7 @@ export default function Home() {
                       : "正在等待 ElevenLabs 声线"
                     : engine === "gemini"
                       ? voice
-                        ? `生成 M3 · ${selectedGeminiVoice?.name || "哈萨克主播"} · ${geminiModel === "gemini-3.8-flash-tts" ? "Flash" : "Flash-Lite"} · ${speed.toFixed(2)}×`
+                        ? `生成 M3 · ${selectedGeminiVoice ? voiceDisplayName(selectedGeminiVoice.name, selectedGeminiVoice.gender) : "哈萨克主播"} · ${geminiModel === "gemini-3.8-flash-tts" ? "Flash" : "Flash-Lite"} · ${speed.toFixed(2)}×`
                         : "正在等待 M3 主播"
                       : `生成 Edge TTS · ${speed.toFixed(2)}×`}
               </strong>
