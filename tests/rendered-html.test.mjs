@@ -65,7 +65,7 @@ test("production Live models use the EU route without a user access token", asyn
                 assert.equal(request.headers.get("Authorization"), null);
                 const body = await request.json();
                 assert.ok(["gemini-4-live", "gemini-live-1"].includes(body.model));
-                assert.deepEqual(body, { model: body.model, voice: "Charon", text, mode: "auto" });
+                assert.deepEqual(body, { model: body.model, voice: "Charon", text, mode: "auto", thinkingLevel: "HIGH" });
                 return new Response("public EU route");
               },
             };
@@ -82,6 +82,8 @@ test("production Live models use the EU route without a user access token", asyn
   assert.equal(statusBody.accessRequired, false);
   assert.equal(statusBody.dailyAttempts, 8);
   assert.equal(statusBody.dailyProbes, 8);
+  assert.deepEqual(statusBody.thinkingLevels, ["MINIMAL", "LOW", "MEDIUM", "HIGH"]);
+  assert.equal(statusBody.defaultThinkingLevel, "MINIMAL");
   assert.equal(statusBody.maxCharacters, 5000);
   assert.equal(statusBody.modelLimits["gemini-4-live"].maxCharacters, 5000);
   assert.equal(statusBody.modelLimits["gemini-live-1"].maxCharacters, 15000);
@@ -97,7 +99,7 @@ test("production Live models use the EU route without a user access token", asyn
     const response = await send("/generate", env, {
       method: "POST",
       headers: { Origin: origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, voice: "Charon", text, mode: "auto" }),
+      body: JSON.stringify({ model, voice: "Charon", text, mode: "auto", thinkingLevel: "HIGH" }),
     });
     assert.equal(await response.text(), "public EU route");
   }

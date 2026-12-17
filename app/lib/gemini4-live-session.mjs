@@ -1,5 +1,5 @@
 import {
-  LiveError, LIVE_MODEL, liveLimits,
+  LiveError, LIVE_MODEL, liveLimits, DEFAULT_LIVE_THINKING_LEVEL, normalizeLiveThinkingLevel,
   PCM_BYTES_PER_SECOND, scriptLength, setup, turn, wav, wavHeader,
 } from "./gemini4-live-protocol.mjs";
 
@@ -81,19 +81,21 @@ function readAudio(part) {
  */
 export function collectLive(socket, texts, voice, options = {}) {
   const {
-    model = LIVE_MODEL, signal, onEvent = () => {},
-    timeoutMs = liveLimits(model).sessionTimeoutMs, idleTimeoutMs = IDLE_TIMEOUT_MS,
+    model = LIVE_MODEL, thinkingLevel = DEFAULT_LIVE_THINKING_LEVEL, signal, onEvent = () => {},
+    timeoutMs = liveLimits(model).sessionTimeoutMs, idleTimeoutMs = thinkingLevel === DEFAULT_LIVE_THINKING_LEVEL ? IDLE_TIMEOUT_MS : 120_000,
     setupTimeoutMs = SETUP_TIMEOUT_MS, maxPcmBytes = liveLimits(model).maxPcmBytes,
     chunkedAudio = false,
   } = typeof options === "number" ? { timeoutMs: options } : options;
   const limits = liveLimits(model);
+  const level = normalizeLiveThinkingLevel(thinkingLevel);
+  const backgroundThinking = level !== DEFAULT_LIVE_THINKING_LEVEL;
   if (!Array.isArray(texts) || texts.length > limits.maxSegments ||
       texts.some(text => typeof text !== "string") ||
       texts.reduce((sum, text) => sum + scriptLength(text), 0) > limits.maxCharacters) {
     throw new LiveError("INVALID_TEXT", "稿件超出实验版长度或段数限制。");
   }
   const turns = texts.map(text => turn(text, model));
-  const initial = setup(voice, model, { probe: !turns.length });
+  const initial = setup(voice, model, { probe: !turns.length, thinkingLevel: level });
   const started = performance.now();
 
   return new Promise((resolve, reject) => {
@@ -230,6 +232,7 @@ export function collectLive(socket, texts, voice, options = {}) {
         return;
       }
       for (const part of content.modelTurn?.parts ?? []) {
+        if (part.thought === true) continue;
         const chunk = readAudio(part);
         if (!chunk) continue;
         bytes += chunk.length;
@@ -251,8 +254,17 @@ export function collectLive(socket, texts, voice, options = {}) {
         fail("TRANSCRIPT_LIMIT", "转录超出了本次实验的长度限制。");
         return;
       }
-      if (content.generationComplete) clearTimeout(idleTimer);
-      if (!content.turnComplete || content.interactionStatus === "IN_PROGRESS") return;
+      if (content.interactionStatus === "IN_PROGRESS") {
+        resetIdleTimer();
+        return;
+      }
+      // Background reasoning may complete an intermediate utterance before the
+      // request is finished; only IDLE marks the end of a thinking turn.
+      if (backgroundThinking) {
+        if (content.interactionStatus !== "IDLE") return;
+      } else if (!content.turnComplete && content.interactionStatus !== "IDLE") {
+        return;
+      }
       const segmentBytes = bytes - segmentOffset;
       if (!segmentBytes || segmentBytes % 2) {
         fail("INCOMPLETE_AUDIO", "该段未收到完整的 PCM 音频。");

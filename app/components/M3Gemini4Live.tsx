@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, liveLimits, VOICES, LIVE_1_VOICES, voicesForModel, liveVoiceLabel,
+  LIVE_MODEL, LIVE_1_MODEL, LIVE_PATH, LiveError, liveLimits, VOICES, LIVE_1_VOICES, voicesForModel, liveVoiceLabel, LIVE_THINKING_LEVELS, DEFAULT_LIVE_THINKING_LEVEL,
   liveTranscriptStatus, prepareLiveSegments, scriptLength,
 } from "../lib/gemini4-live-protocol.mjs";
 import { readLiveStream } from "../lib/gemini4-live-stream.mjs";
@@ -40,6 +40,7 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
   const [status, setStatus] = useState<Status | "unavailable" | null>(null);
   const [voice, setVoice] = useState<string>(voicesForModel(model)[0].id);
   const [mode, setMode] = useState<Mode>("auto");
+  const [thinkingLevel, setThinkingLevel] = useState<string>(DEFAULT_LIVE_THINKING_LEVEL);
   const [phase, setPhase] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,12 +88,15 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
         method: "POST",
         redirect: "error",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, voice, ...(action === "generate" && { text: sourceText, mode }) }),
+        body: JSON.stringify({ model, voice, thinkingLevel, ...(action === "generate" && { text: sourceText, mode }) }),
         signal: controller.signal,
       });
       if (action === "probe") {
         const payload = await response.json();
         if (!response.ok) throw new LiveError(payload.code, payload.error, payload.details);
+        if (payload.model !== model || payload.voice !== voice || payload.thinkingLevel !== thinkingLevel) {
+          throw new LiveError("PROBE_MISMATCH", "连接检查返回的模型、音色或思考档位不一致。");
+        }
         if (!payload.websocket.setupComplete) {
           throw new LiveError(payload.websocket.code, payload.websocket.error, payload.websocket.details);
         }
@@ -108,8 +112,8 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
         }
       }, model);
       if (controller.signal.aborted) return;
-      if (metadata.model !== model || metadata.voice !== voice || metadata.segmentSeconds.length !== source.length) {
-        throw new LiveError("STREAM_INTEGRITY", "音频返回的模型、音色或段数与提交内容不一致。");
+      if (metadata.model !== model || metadata.voice !== voice || metadata.thinkingLevel !== thinkingLevel || metadata.segmentSeconds.length !== source.length) {
+        throw new LiveError("STREAM_INTEGRITY", "音频返回的模型、音色、思考档位或段数与提交内容不一致。");
       }
       const url = URL.createObjectURL(new Blob([audio], { type: "audio/wav" }));
       if (resultUrl.current) URL.revokeObjectURL(resultUrl.current);
@@ -164,7 +168,14 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
             <option value="whole">整篇生成</option>
           </select>
         </div>
+        <div className="field-block">
+          <label htmlFor="gemini-live-thinking">思考档位</label>
+          <select id="gemini-live-thinking" value={thinkingLevel} disabled={busy} onChange={event => setThinkingLevel(event.target.value)}>
+            {LIVE_THINKING_LEVELS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </div>
       </div>
+      {thinkingLevel !== DEFAULT_LIVE_THINKING_LEVEL && <p>较高思考档位可能增加延迟、推理用量及额外语音；严格新闻朗读建议最低档。</p>}
 
       {model === LIVE_1_MODEL && mode === "whole" && characters > 5000 && <p>长稿建议使用自动分段（同一会话），整篇生成可能受 Google 单轮输出限制。</p>}
       {(error || phase || connectionText || characters > maxCharacters) ? (
@@ -184,14 +195,14 @@ export default function M3Gemini4Live({ sourceText, model = LIVE_MODEL }: { sour
         <span className="button-icon" aria-hidden="true">{busy ? <i className="spinner" /> : <i className="play-triangle" />}</span>
         <span>
           <strong>生成 M3 · {modelName}</strong>
-          <small>{mode === "auto" ? "同一会话自动分段" : "整篇"} · 24 kHz WAV</small>
+          <small>{mode === "auto" ? "同一会话自动分段" : "整篇"} · {LIVE_THINKING_LEVELS.find(item => item.id === thinkingLevel)?.label} · 24 kHz WAV</small>
         </span>
         <span className="button-arrow" aria-hidden="true">→</span>
       </button>
 
       {result && (
         <div className="result-panel has-audio">
-          <p>{result.metadata.durationSeconds.toFixed(1)} 秒音频 · 耗时 {(result.metadata.elapsedMs / 1000).toFixed(1)} 秒 · 标准付费价折算 US$ {result.metadata.cost.usd.toFixed(3)}</p>
+          <p>{LIVE_THINKING_LEVELS.find(item => item.id === result.metadata.thinkingLevel)?.label || "最低 · Minimal"} · {result.metadata.durationSeconds.toFixed(1)} 秒音频 · 耗时 {(result.metadata.elapsedMs / 1000).toFixed(1)} 秒 · 标准付费价折算 US$ {result.metadata.cost.usd.toFixed(3)}</p>
           {sourceText !== result.source.join("") && <p>当前播放的是上一次稿件。</p>}
           <div className="audio-ready">
             <audio ref={player} controls aria-label={`${modelName} 音频`} src={result.url} preload="metadata" />

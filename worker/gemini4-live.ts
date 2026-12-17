@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import {
-  LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS, liveLimits,
+  LIVE_MODEL, LIVE_1_MODEL, isLiveModel, LIVE_PATH, LiveError, MAX_AUDIO_SECONDS, MAX_SCRIPT_CHARACTERS, MAX_SEGMENTS, liveLimits, LIVE_THINKING_LEVELS, DEFAULT_LIVE_THINKING_LEVEL, normalizeLiveThinkingLevel,
   voicesForModel, estimateLiveCost, prepareLiveSegments, scriptLength, setup,
 } from "../app/lib/gemini4-live-protocol.mjs";
 import { collectLive, connectLive, describeLiveTransportError } from "../app/lib/gemini4-live-session.mjs";
@@ -29,6 +29,7 @@ export function liveStatus(env: GeminiLiveEnv) {
     configured: Boolean(env.GEMINI_API_KEY?.trim()),
     accessRequired: false, dailyAttempts: DAILY_ATTEMPTS, dailyProbes: DAILY_PROBES,
     maxCharacters: MAX_SCRIPT_CHARACTERS, maxSegments: MAX_SEGMENTS, maxAudioSeconds: MAX_AUDIO_SECONDS,
+    thinkingLevels: LIVE_THINKING_LEVELS.map(item => item.id), defaultThinkingLevel: DEFAULT_LIVE_THINKING_LEVEL,
     modelLimits: { [LIVE_MODEL]: liveLimits(LIVE_MODEL), [LIVE_1_MODEL]: liveLimits(LIVE_1_MODEL) },
   }, { headers: responseHeaders });
 }
@@ -106,7 +107,7 @@ function safeError(error: unknown) {
     : { code: "LIVE_INTERNAL_ERROR", error: "Gemini 4 Live 服务处理失败。" };
 }
 
-async function probeLive(apiKey: string, model: string, voice: string, signal: AbortSignal) {
+async function probeLive(apiKey: string, model: string, voice: string, thinkingLevel: string, signal: AbortSignal) {
   const url = new URL(`https://generativelanguage.googleapis.com/v1beta/models/${model}`);
   const discovered = fetch(url.toString(), {
     headers: { "x-goog-api-key": apiKey },
@@ -125,14 +126,14 @@ async function probeLive(apiKey: string, model: string, voice: string, signal: A
     listed: false, httpStatus: null, methods: [], details: describeLiveTransportError(error, apiKey),
   }));
   const connected = connectLive(apiKey, signal)
-    .then(socket => collectLive(socket, [], voice, { model, signal, timeoutMs: 16_000 }))
+    .then(socket => collectLive(socket, [], voice, { model, thinkingLevel, signal, timeoutMs: 16_000 }))
     .then(() => ({ setupComplete: true }))
     .catch((error: unknown) => ({ setupComplete: false, ...safeError(error) }));
   const [discovery, websocket] = await Promise.all([discovered, connected]);
-  return Response.json({ model, voice, discovery, websocket, audioAccessVerified: false }, { headers: responseHeaders });
+  return Response.json({ model, voice, thinkingLevel, discovery, websocket, audioAccessVerified: false }, { headers: responseHeaders });
 }
 
-function streamLive(request: Request, apiKey: string, model: string, voice: string, segments: string[], storage: LiveStorage, id: string) {
+function streamLive(request: Request, apiKey: string, model: string, voice: string, thinkingLevel: string, segments: string[], storage: LiveStorage, id: string) {
   const abort = new AbortController();
   const signal = AbortSignal.any([request.signal, abort.signal]);
   const encoder = new TextEncoder();
@@ -150,7 +151,7 @@ function streamLive(request: Request, apiKey: string, model: string, voice: stri
         try {
           const socket = await connectLive(apiKey, signal);
           const connectedAt = Date.now();
-          const result = await collectLive(socket, segments, voice, { model, onEvent: (event: object) => send(event), signal, chunkedAudio: true });
+          const result = await collectLive(socket, segments, voice, { model, thinkingLevel, onEvent: (event: object) => send(event), signal, chunkedAudio: true });
           if (!result.audioChunks || !result.bytes) throw new LiveError("INCOMPLETE_AUDIO", "未收到所请求的音频。");
           const audioChunks: Uint8Array[] = result.audioChunks;
           const cost = estimateLiveCost(result.usage, result.durationSeconds, scriptLength(segments.join("")), segments.length);
@@ -158,7 +159,7 @@ function streamLive(request: Request, apiKey: string, model: string, voice: stri
             type: "done", bytes: result.bytes + 44, transcripts: result.transcripts,
             segmentSeconds: result.segmentSeconds, durationSeconds: result.durationSeconds,
             firstAudioMs: result.firstAudioMs === null ? null : connectedAt - started + result.firstAudioMs,
-            elapsedMs: Date.now() - started, model, voice, cost,
+            elapsedMs: Date.now() - started, model, voice, thinkingLevel, cost,
           };
           // The audio is emitted only after every turn validated. pull() sends
           // one bounded piece at a time so slow clients cannot queue a full WAV.
@@ -211,6 +212,7 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
 
   let voice: string;
   let model: string;
+  let thinkingLevel: string;
   let segments: string[] = [];
   const probe = path === LIVE_PATH + "/probe";
   try {
@@ -220,7 +222,8 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
     }
     model = typeof body.model === "string" ? body.model : LIVE_MODEL;
     voice = typeof body.voice === "string" ? body.voice : voicesForModel(model)[0].id;
-    setup(voice, model);
+    thinkingLevel = normalizeLiveThinkingLevel(body.thinkingLevel);
+    setup(voice, model, { thinkingLevel });
     if (!probe) {
       if (typeof body.text !== "string") throw new LiveError("INVALID_TEXT", "请输入哈萨克语稿件。");
       segments = prepareLiveSegments(body.text, body.mode, body.segments, model);
@@ -235,8 +238,8 @@ export async function handleGeminiLive(request: Request, env: GeminiLiveEnv, sto
   if (attempt.error) return attempt.error;
 
   if (probe) {
-    try { return await probeLive(apiKey, model, voice, request.signal); }
+    try { return await probeLive(apiKey, model, voice, thinkingLevel, request.signal); }
     finally { try { await release(storage, attempt.id); } catch { /* Lease expires automatically. */ } }
   }
-  return streamLive(request, apiKey, model, voice, segments, storage, attempt.id);
+  return streamLive(request, apiKey, model, voice, thinkingLevel, segments, storage, attempt.id);
 }
