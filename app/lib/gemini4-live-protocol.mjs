@@ -51,6 +51,7 @@ export const LIVE_THINKING_LEVELS = [
   { id: "HIGH", label: "高 · High" },
 ];
 export const DEFAULT_LIVE_THINKING_LEVEL = "MINIMAL";
+/** @param {unknown} [value] @returns {string} */
 export function normalizeLiveThinkingLevel(value = DEFAULT_LIVE_THINKING_LEVEL) {
   if (typeof value !== "string" || !LIVE_THINKING_LEVELS.some(item => item.id === value)) {
     throw new LiveError("INVALID_THINKING_LEVEL", "请选择最低、低、中或高思考档位。");
