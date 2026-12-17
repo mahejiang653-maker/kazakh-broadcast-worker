@@ -106,7 +106,8 @@ export function collectLive(socket, texts, voice, options = {}) {
     let segment = -1;
     let bytes = 0;
     let segmentOffset = 0;
-    let transcript = "";
+    let transcriptParts = [];
+    let transcriptLength = 0;
     let segmentUsage = null;
     let done = false;
     let draining = false;
@@ -173,7 +174,8 @@ export function collectLive(socket, texts, voice, options = {}) {
         return;
       }
       segmentOffset = bytes;
-      transcript = "";
+      transcriptParts = [];
+      transcriptLength = 0;
       segmentUsage = null;
       resetIdleTimer();
       onEvent({ type: "segment", segment: segment + 1, total: turns.length });
@@ -249,8 +251,15 @@ export function collectLive(socket, texts, voice, options = {}) {
           onEvent({ type: "receiving", segment: segment + 1, total: turns.length, seconds: bytes / PCM_BYTES_PER_SECOND });
         }
       }
-      transcript += content.outputTranscription?.text ?? "";
-      if (transcript.length > 2 * limits.maxCharacters) {
+      // Transcription is an independent event stream; consume it before any
+      // interaction-status branch, including the final IDLE event.
+      const transcriptionText = content.outputTranscription?.text;
+      if (typeof transcriptionText === "string" && transcriptionText.length) {
+        transcriptParts.push(transcriptionText);
+        transcriptLength += transcriptionText.length;
+        resetIdleTimer();
+      }
+      if (transcriptLength > 2 * limits.maxCharacters) {
         fail("TRANSCRIPT_LIMIT", "转录超出了本次实验的长度限制。");
         return;
       }
@@ -270,7 +279,7 @@ export function collectLive(socket, texts, voice, options = {}) {
         fail("INCOMPLETE_AUDIO", "该段未收到完整的 PCM 音频。");
         return;
       }
-      transcripts.push(transcript);
+      transcripts.push(transcriptParts.join(""));
       usage.push(segmentUsage);
       segmentSeconds.push(segmentBytes / PCM_BYTES_PER_SECOND);
       sendNext();
