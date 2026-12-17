@@ -52,7 +52,7 @@ export default {
       if (url.pathname !== LIVE_PATH + "/probe" && url.pathname !== LIVE_PATH + "/generate") {
         return withM2IsolationHeaders(new Response("Not found", { status: 404 }));
       }
-      const blocked = guardLiveRequest(request, liveEnv);
+      const blocked = guardLiveRequest(request);
       if (blocked) return withM2IsolationHeaders(blocked);
       const namespace = (env as { M3_SESSIONS?: M3Namespace }).M3_SESSIONS;
       if (!namespace) return withM2IsolationHeaders(Response.json({ error: "Gemini 4 Live 的 EU 区域绑定缺失。", code: "REGIONAL_BINDING_MISSING" }, { status: 503 }));
