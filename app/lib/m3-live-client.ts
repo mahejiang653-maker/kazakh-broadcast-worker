@@ -160,7 +160,10 @@ export async function receiveM3LiveAudio(response: Response, preview: M3LivePrev
       if (pending.length > 2000000) throw new Error("M3 实时音频数据帧超出安全范围。");
     }
     pending += decoder.decode(); if (pending.trim()) frame(pending);
-    if (!result) throw new Error("Gemini 音频流中断，尚未完成整篇生成。");
+    if (!result) {
+      diagnostics = { code: "M3_CLIENT_MISSING_TERMINAL", stage: "browser-missing-terminal", receivedSeconds: bytes / 48000 };
+      throw new Error("服务端至浏览器的音频流提前结束，尚未完成整篇生成。");
+    }
     const r = result as M3Done;
     if (!r.integrity || r.integrity.rawBytes !== bytes || r.integrity.rawCrc32 !== crc || r.originalPcmBytes !== bytes) throw new Error("Google 原始 PCM 与浏览器接收结果不一致。");
     const at = performance.now();
@@ -172,6 +175,6 @@ export async function receiveM3LiveAudio(response: Response, preview: M3LivePrev
   } catch (e) {
     preview.stop(); await reader.cancel().catch(() => {});
     throw new M3LiveError(e instanceof Error ? e.message : "M3 音频流失败。", bytes ? assembleM3Wav(chunks, bytes) : null,
-      { server: diagnostics, receivedBytes: bytes, receivedCrc32: crc, receivedChunks: sequence, transcriptVerified: false });
+      { server: diagnostics, clientStage: terminal ? "terminal-event" : "browser-receive", receivedBytes: bytes, receivedSeconds: bytes / 48000, elapsedMs: performance.now() - localStarted, receivedCrc32: crc, receivedChunks: sequence, transcriptVerified: false });
   } finally { reader.releaseLock(); }
 }

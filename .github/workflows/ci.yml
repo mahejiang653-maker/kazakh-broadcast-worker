@@ -74,7 +74,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Live M3 V15 read-only deployment check (no Google audio generation)
+      - name: Live M3 V16 read-only deployment check (no Google audio generation)
         shell: bash
         run: |
           set -euo pipefail
@@ -86,10 +86,10 @@ jobs:
           const html = fs.readFileSync('/tmp/m3-homepage.html', 'utf8');
           const status = JSON.parse(fs.readFileSync('/tmp/m3-status.json', 'utf8'));
           if (!html.trim()) throw new Error('M3 homepage returned empty HTML');
-          if (status.version !== 'm3-single-request-v15-transport-comparison') {
+          if (status.version !== 'm3-single-request-v16-stream-diagnostics') {
             throw new Error('M3 online backend version mismatch: ' + status.version);
           }
-          console.log('M3 V15 production homepage and backend version verified without Gemini audio request.');
+          console.log('M3 V16 production homepage and backend version verified without Gemini audio request.');
           NODE
 
       - name: Verify both Live model options and public endpoint safeguards

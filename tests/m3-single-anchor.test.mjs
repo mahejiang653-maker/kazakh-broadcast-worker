@@ -688,7 +688,7 @@ test("V12 keeps single-request and diagnostic semantics explicit", async () => {
   ]);
   assert.ok(source.includes('activityDefinition: "acoustic-candidates-not-verified-speech"'));
   assert.ok(source.includes("不会放大噪声、删除区段后冒充全文完成"));
-  assert.ok(scriptSource.includes("m3-single-request-v15-transport-comparison"));
+  assert.ok(scriptSource.includes("m3-single-request-v16-stream-diagnostics"));
 });
 
 test("uploaded V11 WAV must preserve bytes and reveal bass-hum evidence", { skip: !process.env.M3_V11_WAV }, async () => {
@@ -899,7 +899,7 @@ test("V15 manual transport selectors do not trigger automatic additional API cal
   assert.ok(page.includes('value="interactions-default"'));
   assert.ok(page.includes("diagnosticMode: m3DiagnosticMode"));
   assert.ok(handler.includes('normalizeM3DiagnosticMode(body.diagnosticMode)'));
-  assert.ok(scriptSrc.includes('m3-single-request-v15-transport-comparison'));
+  assert.ok(scriptSrc.includes('m3-single-request-v16-stream-diagnostics'));
   assert.equal(script.normalizeM3DiagnosticMode("bad input"), "legacy-default");
   assert.equal(script.m3Temperature("legacy-default"), null);
   assert.equal(script.m3Temperature("legacy-05"), 0.5);
@@ -1203,4 +1203,32 @@ test("M3 historical WAV text QA requires no M3 generation or uploaded audio", as
   assert.ok(page.includes("无需生成语音即可核对历史录音"));
   assert.ok(page.includes("m3ActualTextForQa ?? prepareM3Text(text.trim(), m3TextMode)"));
   assert.ok(page.includes("不会发送至服务器"));
+});
+
+test("V16 upstream errors preserve safe codes, duration and partial integrity without retry", async () => {
+  const first = payload(tone(160, 2)); delete first.candidates[0].finishReason;
+  let calls = 0;
+  await assert.rejects(run({streaming: true, fetcher: async () => {
+    calls++;
+    return sseResponse([first, {error:{code:503,status:"UNAVAILABLE",message:"Service temporarily unavailable."}}]);
+  }}), e => {
+    assert.equal(e.code,"M3_STREAM_ERROR");
+    assert.equal(e.details.stage,"upstream-error");
+    assert.equal(e.details.upstreamCode,503);
+    assert.equal(e.details.upstreamStatus,"UNAVAILABLE");
+    assert.equal(e.details.upstreamMessage,"Service temporarily unavailable.");
+    assert.equal(e.details.receivedSeconds,2);
+    assert.equal(e.details.integrity.complete,false);
+    return true;
+  });
+  assert.equal(calls,1);
+});
+test("V16 malformed SSE is distinguished from network read errors and never delivered", async () => {
+  const bad = new Response('data: {"broken":\n\n',{headers:{"Content-Type":"text/event-stream"}});
+  await assert.rejects(run({streaming:true,fetcher:async()=>bad}), e => e.code==="M3_INVALID_STREAM" && e.details.stage==="sse-json-parse" && e.details.integrity.complete===false);
+  const broken = new Response(new ReadableStream({pull(controller){controller.error(new TypeError("broken connection"));}}),{headers:{"Content-Type":"text/event-stream"}});
+  await assert.rejects(run({streaming:true,fetcher:async()=>broken}), e=>e.code==="M3_STREAM_ERROR" && e.details.stage==="stream-read" && e.details.errorType==="TypeError");
+});
+test("V16 does not expose credentials in provider error messages", async () => {
+  await assert.rejects(run({streaming:true,fetcher:async()=>sseResponse([{error:{code:503,status:"UNAVAILABLE",message:"Service rejected fake-test-key"}}])}), e=>e.details.upstreamMessage===undefined && !e.message.includes("fake-test-key"));
 });

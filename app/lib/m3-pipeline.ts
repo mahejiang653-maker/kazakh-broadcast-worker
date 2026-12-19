@@ -83,8 +83,30 @@ async function synthesizeM3Take(apiKey: string, model: string, voice: string, te
   let previousPcm: Uint8Array | null = null, previousVaried = false;
   const recentHashes = new Set<string>();
   const partialIntegrity = () => ({ rawBytes: bytes, rawCrc32, rawSha256: rawHash.copy().digest("hex"), chunks: audio.length, chunkTrace, complete: false });
-  const consume = (payload: { candidates?: AudioCandidate[]; error?: { message?: string } }) => {
-    if (payload.error) throw new M3Error("M3_STREAM_ERROR", "Gemini 音频流中断，未交付部分音频。", 502);
+  // Do not forward arbitrary provider payloads, credentials or echoed narration.
+  // Only bounded error metadata and generic English provider messages are safe.
+  const upstreamDetails = (value: unknown) => {
+    const e = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const upstreamCode = typeof e.code === "number" && Number.isFinite(e.code) ? e.code : undefined;
+    const upstreamStatus = typeof e.status === "string" && /^[A-Z_]{1,64}$/.test(e.status) ? e.status : undefined;
+    const message = typeof e.message === "string" ? e.message.trim() : "";
+    const safe = message.length <= 240 && /^[A-Za-z0-9 .,:;()_-]+$/.test(message) &&
+      !/key|token|credential|authorization|secret|prompt|input text/i.test(message) &&
+      /^(?:internal|upstream|service|server|resource|deadline|request|network|connection|temporar|unavailable|quota|rate limit|unknown|model|operation|audio|failed|cancelled|overload)/i.test(message) &&
+      (!apiKey || !message.includes(apiKey)) && !text.includes(message);
+    return { upstreamCode, upstreamStatus, upstreamMessage: safe ? message : undefined };
+  };
+  const failureContext = (stage: string) => ({
+    stage, transport: interactions ? "interactions" : useStreaming ? "streamGenerateContent" : "generateContent",
+    elapsedMs: Date.now() - requestStarted, firstAudioMs, receivedSeconds: bytes / 48000,
+    integrity: partialIntegrity(),
+  });
+  const consume = (payload: { candidates?: AudioCandidate[]; error?: { message?: string; code?: number; status?: string } }) => {
+    if (payload.error) {
+      const upstream = upstreamDetails(payload.error);
+      const reason = [upstream.upstreamStatus, upstream.upstreamCode, upstream.upstreamMessage].filter(v => v !== undefined).join(" / ");
+      throw new M3Error("M3_STREAM_ERROR", "Gemini 上游返回错误" + (reason ? "（" + reason + "）" : "") + "，未交付部分音频。", 502, { ...failureContext("upstream-error"), ...upstream });
+    }
     const candidate = payload.candidates?.find(c => (c.index ?? 0) === 0);
     if (completed && candidate?.content?.parts?.length) throw new M3Error("M3_AUDIO_AFTER_STOP", "Gemini 在结束标记后继续发送音频，已停止拼接。", 502);
     if (!candidate) return;
@@ -170,7 +192,10 @@ async function synthesizeM3Take(apiKey: string, model: string, voice: string, te
         return;
       }
       if (interactions && streamDone) throw new M3Error("M3_AUDIO_AFTER_STOP", "Interactions 已结束后仍收到事件。", 502);
-      const payload = JSON.parse(data);
+      let payload;
+      try { payload = JSON.parse(data); }
+      catch { throw new M3Error("M3_INVALID_STREAM", "Gemini SSE 数据帧解析失败，音频流可能截断；未交付部分音频。", 502, failureContext("sse-json-parse")); }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new M3Error("M3_INVALID_STREAM", "Gemini SSE 数据帧格式异常。", 502, failureContext("sse-frame-format"));
       if (!interactions) { consume(payload); return; }
       // The REST Interactions protocol is step-based. A delta must be from
       // an open model_output step, not a cumulative snapshot or another step.
@@ -202,7 +227,9 @@ async function synthesizeM3Take(apiKey: string, model: string, voice: string, te
                  payload.event_type === "error" ||
                  payload.event_type === "interaction.cancelled" ||
                  (payload.event_type === "interaction.status_update" && ["failed", "cancelled"].includes(payload.status))) {
-        throw new M3Error("M3_STREAM_ERROR", "Interactions 返回生成失败或取消事件。", 502, { integrity: partialIntegrity() });
+        const upstream = upstreamDetails(payload.error ?? payload.interaction?.error);
+        const reason = [upstream.upstreamStatus, upstream.upstreamCode, upstream.upstreamMessage].filter(v => v !== undefined).join(" / ");
+        throw new M3Error("M3_STREAM_ERROR", "Interactions 返回生成失败或取消事件" + (reason ? "（" + reason + "）" : "") + "。", 502, { ...failureContext("interaction-error"), ...upstream });
       }
       // Unknown event/delta types are ignored per Google's protocol guidance.
     };
@@ -222,13 +249,18 @@ async function synthesizeM3Take(apiKey: string, model: string, voice: string, te
       if (pending.trim()) frame(pending);
     } catch (error) {
       await reader.cancel().catch(() => {});
-      if (error instanceof M3Error) { error.details = { ...error.details, integrity: partialIntegrity() }; throw error; }
-      throw new M3Error(signal.aborted ? "M3_CANCELLED" : timer.aborted ? "M3_TIMEOUT" : "M3_STREAM_ERROR", "Gemini 音频流中断，未交付部分音频。", signal.aborted ? 499 : timer.aborted ? 504 : 502);
+      if (error instanceof M3Error) { error.details = { ...failureContext("stream-validation"), ...error.details, integrity: partialIntegrity() }; throw error; }
+      if (signal.aborted) throw new M3Error("M3_CANCELLED", "M3 生成已取消。", 499, failureContext("stream-cancelled"));
+      if (timer.aborted) throw new M3Error("M3_TIMEOUT", "Gemini 音频流生成超时，未交付部分音频。", 504, failureContext("stream-timeout"));
+      throw new M3Error("M3_STREAM_ERROR", "Gemini 至服务端的音频流读取异常，未交付部分音频。", 502, {
+        ...failureContext("stream-read"),
+        errorType: error instanceof Error && /^[A-Za-z0-9_]{1,64}$/.test(error.name) ? error.name : "UnknownError",
+      });
     } finally { reader.releaseLock(); }
   } else consume(await response.json());
   if (signal.aborted) throw new M3Error("M3_CANCELLED", "M3 生成已取消。", 499, { integrity: partialIntegrity() });
   if (interactions && !streamDone) throw new M3Error("M3_INCOMPLETE_AUDIO", "Interactions 缺少最终 [DONE] 事件，不交付可能截断的 WAV。", 502, { integrity: partialIntegrity() });
-  if (!completed) throw new M3Error("M3_INCOMPLETE_AUDIO", "Gemini 音频没有完整结束标记，未交付部分音频。", 502, { integrity: partialIntegrity() });
+  if (!completed) throw new M3Error("M3_INCOMPLETE_AUDIO", "Gemini 音频流提前结束，缺少完整结束标记，未交付部分音频。", 502, failureContext("missing-stop"));
   if (!audio.length) throw new M3Error("M3_NO_AUDIO", "Gemini 没有返回可用音频。", 502);
   const total = audio.reduce((sum, p) => sum + p.length, 0);
   if (total / 48000 < Math.max(0.25, text.replace(/<[^>]+>/g, "").split(/\s+/).length / (5 * speed))) throw new M3Error("M3_SUSPICIOUSLY_SHORT_AUDIO", "Gemini 返回的音频明显短于稿件，未进入最终拼接。", 502);
@@ -316,6 +348,7 @@ export async function generateM3Program(options: {
     options.onDiagnostic?.("raw", pcm, { ...audit.integrity });
   } catch (error) {
     if (error instanceof M3Error) {
+      log("M3_UPSTREAM_FAILURE", { code: error.code, status: error.status, stage: error.details?.stage, transport: audit.transport, elapsedMs: error.details?.elapsedMs, receivedSeconds: error.details?.receivedSeconds, upstreamStatus: error.details?.upstreamStatus, upstreamCode: error.details?.upstreamCode, errorType: error.details?.errorType });
       // Strict single-request policy: no retry and no fallback chunking.
       if (["M3_OUTPUT_LIMIT", "M3_LENGTH_LIMIT"].includes(error.code)) {
         throw new M3Error(
