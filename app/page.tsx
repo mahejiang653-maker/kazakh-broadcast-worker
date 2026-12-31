@@ -1157,7 +1157,7 @@ export default function Home() {
                 : engine === "higgs"
                   ? "M4 · Higgs TTS 3.1"
                   : engine === "caesura"
-                  ? "Caesura 1.3 · 共享服务"
+                  ? "Caesura 1.3 · 三语配音"
                   : engine === "omnivoice"
                   ? "免费模式 2 · OmniVoice"
                   : "免费模式 3 · Piper Local"}
@@ -1583,7 +1583,7 @@ export default function Home() {
                 <span className="voice-avatar">C</span>
                 <span className="voice-copy">
                   <strong>Caesura 1.3</strong>
-                  <small>哈萨克语 / 俄语 / 英语 · 23 个音色 · 情绪可调 · 共享服务</small>
+                  <small>哈萨克语 / 俄语 / 英语 · 23 个音色 · 情绪可调 · 共享或个人额度</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -2444,7 +2444,7 @@ export default function Home() {
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1 · M4 使用 Higgs TTS 3.1 · Caesura 1.3 使用作者的公开服务 · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1 · M4 使用 Higgs TTS 3.1 · Caesura 1.3 使用作者的公开服务，个人 Token 仅在当前页面使用 · 平台 API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>
