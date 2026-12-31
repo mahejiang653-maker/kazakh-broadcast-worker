@@ -5,6 +5,8 @@ import { fishStatus, handleFishTest } from "./fish-test";
 import { independentFishStatus, handleIndependentFishTest } from "./fish-independent-test";
 import { LIVE_PATH } from "../app/lib/gemini4-live-protocol.mjs";
 import { guardLiveRequest, liveStatus, type GeminiLiveEnv } from "./gemini4-live";
+import { CAESURA_PATH } from "../app/lib/caesura";
+import { handleCaesura } from "./caesura";
 import { handleOmniLab } from "./omnivoice-lab";
 import { OMNI_LAB_PATH, OMNI_STUDIO_PATH } from "../app/lib/omnivoice-lab";
 export { M3RegionalSession } from "./m3-regional-session";
@@ -35,6 +37,7 @@ function withM2IsolationHeaders(response: Response) {
 export default {
   async fetch(request: Request, env: Parameters<typeof handler.fetch>[1], ctx: Parameters<typeof handler.fetch>[2]) {
     const url = new URL(request.url);
+    if (url.pathname === CAESURA_PATH) return withM2IsolationHeaders(await handleCaesura(request));
     if (url.pathname === "/api/higgs-status" && request.method === "GET") return withM2IsolationHeaders(higgsStatus(env as unknown as HiggsEnv));
     if (url.pathname === "/api/higgs-tts" || url.pathname === "/api/higgs-voice") return withM2IsolationHeaders(await handleHiggs(request, env as unknown as HiggsEnv));
     if (url.pathname === OMNI_LAB_PATH || url.pathname === OMNI_STUDIO_PATH) {
