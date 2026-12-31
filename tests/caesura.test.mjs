@@ -61,3 +61,39 @@ test("uses /speak argument order, accepts heartbeats, and retrieves only trusted
   assert.equal((await send({ ...DEFAULTS, text })).status, 502);
   assert.equal(spy.mock.callCount(), 5);
 });
+
+test("personal mode scopes the bearer token to HF quota and Space job calls only", async t => {
+  const load = async name => {
+    const file = join(dir, name + ".mjs");
+    await build({ input: "app/lib/" + name + ".ts", platform: "node", output: { file, format: "esm" } });
+    return import(file);
+  };
+  const { readQuota } = await load("caesura-quota");
+  const { synthesizeCaesura } = await load("caesura-transport");
+  const token = "hf_" + "test".repeat(8);
+  const signal = new AbortController().signal;
+  const host = "https://manifestro-caesura.hf.space/gradio_api";
+  const id = "b".repeat(32), path = "/tmp/gradio/" + "a".repeat(64) + "/audio.wav";
+  const seen = [];
+  const spy = t.mock.method(globalThis, "fetch", async (url, init) => {
+    seen.push([url, new Headers(init.headers).get("Authorization"), init.redirect, init.credentials]);
+    if (url.startsWith("https://huggingface.co/")) return Response.json({base: 300, current: 202, resetsAt: null});
+    if (url.endsWith("/speak")) return Response.json({ event_id: id });
+    if (url.endsWith(id)) return new Response("event: complete\ndata: " + JSON.stringify([{ path }]) + "\n\n");
+    return new Response(null, { status: 503 });
+  });
+  assert.deepEqual(await readQuota(token, signal), { base: 300, current: 202, resetsAt: null });
+  await synthesizeCaesura(speakData({ ...DEFAULTS, text }), signal, token);
+  assert.deepEqual(seen, [
+    ["https://huggingface.co/api/spaces/zero-gpu/quota", "Bearer " + token, "error", "omit"],
+    [host + "/call/speak", "Bearer " + token, "manual", "omit"],
+    [host + "/call/speak/" + id, "Bearer " + token, "manual", "omit"],
+    [host + "/file=" + path, null, "manual", "omit"],
+  ]);
+  spy.mock.mockImplementation(async () => new Response(token, { status: 401 }));
+  await assert.rejects(readQuota(token, signal), /Token 无效/);
+  const denied = await synthesizeCaesura(speakData({ ...DEFAULTS, text }), signal, token);
+  assert.equal(denied.status, 401);
+  assert.equal((await denied.text()).includes(token), false);
+  assert.equal(spy.mock.callCount(), 6);
+});

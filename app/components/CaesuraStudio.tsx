@@ -1,17 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CAESURA_PATH, DEFAULTS, EMOTIONS, planCaesura, VOICES } from "../lib/caesura";
+import { useCaesuraQuota } from "./useCaesuraQuota";
+import { DEFAULTS, EMOTIONS, planCaesura, VOICES } from "../lib/caesura";
 import { audioSummary, decodeWav, joinOmniWavs } from "../lib/omnivoice-lab";
 import styles from "./CaesuraStudio.module.css";
 
 export default function CaesuraStudio({ sourceText }: { sourceText: string }) {
   const [settings, setSettings] = useState(DEFAULTS);
-  return <CaesuraJob key={JSON.stringify([sourceText, settings])} sourceText={sourceText}
+  const account = useCaesuraQuota();
+  return <CaesuraJob account={account} key={JSON.stringify([sourceText, settings])} sourceText={sourceText}
     settings={settings} setSettings={setSettings} />;
 }
 
-function CaesuraJob({ sourceText, settings, setSettings }: {
+function CaesuraJob({ sourceText, settings, setSettings, account }: {
+  account: ReturnType<typeof useCaesuraQuota>;
   sourceText: string;
   settings: typeof DEFAULTS;
   setSettings: (value: typeof DEFAULTS) => void;
@@ -31,7 +34,7 @@ function CaesuraJob({ sourceText, settings, setSettings }: {
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
   async function run() {
-    if (controller.current || !plan.parts.length) return;
+    if (account.checking || controller.current || !plan.parts.length) return;
     const task = new AbortController();
     controller.current = task;
     const saved = audio.current;
@@ -41,10 +44,7 @@ function CaesuraJob({ sourceText, settings, setSettings }: {
     if (saved.length === plan.parts.length) { saved.length = 0; setDone(0); }
     try {
       for (const part of plan.parts.slice(saved.length)) {
-        const result = await fetch(CAESURA_PATH, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...settings, text: part.text }), signal: task.signal,
-        });
+        const result = await account.generate({ ...settings, text: part.text }, task.signal);
         if (!result.ok) throw new Error((await result.json().catch(() => null))?.error || "服务暂时不可用。");
         const blob = await result.blob();
         const { samples } = decodeWav(await blob.arrayBuffer());
@@ -62,7 +62,11 @@ function CaesuraJob({ sourceText, settings, setSettings }: {
       else setError((saved.length < plan.parts.length ? "第 " + (saved.length + 1) + " 段：" : "合成失败：") +
         (e instanceof TypeError ? "网络连接失败，请重试。" : (e as Error).message));
     } finally {
-      if (controller.current === task) { controller.current = null; setBusy(false); }
+      if (controller.current === task) {
+        controller.current = null;
+        setBusy(false);
+        void account.refresh?.();
+      }
     }
   }
 
@@ -72,6 +76,7 @@ function CaesuraJob({ sourceText, settings, setSettings }: {
     <section className={styles.panel} aria-label="Caesura 1.3">
       <h3>Caesura 1.3</h3>
       <p>自动识别哈萨克语、俄语和英语。新闻稿建议使用平稳语气，减少即兴语气词。</p>
+      <fieldset className={styles.connection} disabled={busy}>{account.panel}</fieldset>
       <fieldset disabled={busy}>
         <label>主播音色
           <select value={settings.voice} onChange={e => setSettings({ ...settings, voice: e.target.value })}>
@@ -96,8 +101,8 @@ function CaesuraJob({ sourceText, settings, setSettings }: {
           </select>
         </label>
       </fieldset>
-      <p>点击生成会将稿件逐段发送到 <a href="https://huggingface.co/spaces/manifestro/caesura" target="_blank" rel="noreferrer">作者的公开服务</a>。共享额度有限，请勿输入敏感内容。修改稿件或设置将清除当前进度和音频。</p>
-      <button className="generate-button" type="button" disabled={!total}
+      <p>点击生成会将稿件逐段发送到 <a href="https://huggingface.co/spaces/manifestro/caesura" target="_blank" rel="noreferrer">作者的公开服务</a>。请勿输入敏感内容。修改稿件或设置将清除当前进度和音频。</p>
+      <button className="generate-button" type="button" disabled={!total || (!busy && account.checking)}
         onClick={() => busy ? controller.current?.abort() : void run()}>
         <span className="button-icon">{busy ? "■" : "▶"}</span>
         <span><strong>{busy ? "停止生成" : url ? "重新生成" : resume ? "从第 " + (done + 1) + " 段继续" : "生成 Caesura 配音"}</strong>
