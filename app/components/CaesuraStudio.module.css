@@ -1,0 +1,21 @@
+.panel { margin-block: 24px; color: var(--ink-soft); }
+.panel h3 { font-size: 18px; }
+.panel p { margin: 10px 0; font-size: 13px; line-height: 1.7; }
+.panel p a { text-decoration: underline; }
+.panel p[role="alert"] { color: #96342e; }
+.panel fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+  border: 0;
+  margin: 18px 0;
+  min-width: 0;
+  padding: 0;
+}
+.panel label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; min-width: 0; }
+.panel select {
+  width: 100%; min-width: 0; padding: 10px;
+  background: #fff; color: inherit; font-size: 14px;
+  border: 1px solid #b8c9bf; border-radius: 5px;
+}
+.panel audio { max-width: 100%; }

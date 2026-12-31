@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import CaesuraStudio from "./components/CaesuraStudio";
 import OmniVoiceStudio from "./components/OmniVoiceStudio";
 import PiperLocalStudio from "./components/PiperLocalStudio";
 import FishS21TestStudio from "./components/FishS21TestStudio";
@@ -213,7 +214,7 @@ const ELEVEN_V3_DIRECTION_TAGS = [
 ] as const;
 
 
-type Engine = "edge" | "eleven" | "gemini" | "higgs" | "omnivoice" | "piper";
+type Engine = "edge" | "eleven" | "gemini" | "higgs" | "omnivoice" | "piper" | "caesura";
 type PresetId = (typeof PRESETS)[number]["id"];
 type EmotionAnalysisStatus = "idle" | "analyzing" | "completed" | "failed";
 type VoiceDirectorStatus = "idle" | "analyzing" | "completed" | "failed";
@@ -848,7 +849,7 @@ export default function Home() {
   }
 
   async function generateAudio() {
-    if (engine === "higgs") return; // M4 owns its own streaming synthesis lifecycle.
+    if (engine === "higgs" || engine === "caesura") return;
     const cleanText = text.trim();
     if (!cleanText) {
       setError("请先粘贴一段哈萨克语文本。");
@@ -1155,6 +1156,8 @@ export default function Home() {
                 ? "M3 · 单主播角色"
                 : engine === "higgs"
                   ? "M4 · Higgs TTS 3.1"
+                  : engine === "caesura"
+                  ? "Caesura 1.3 · 共享服务"
                   : engine === "omnivoice"
                   ? "免费模式 2 · OmniVoice"
                   : "免费模式 3 · Piper Local"}
@@ -1174,10 +1177,10 @@ export default function Home() {
             被听见。
           </h1>
           <p className="hero-description">
-            现在提供六套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1，M4 提供 Higgs TTS 3.1。
+            现在提供七套哈萨克语播音引擎：免费模式 1 为 Edge TTS，免费模式 2 为 OmniVoice，免费模式 3 为浏览器本地 Piper M2，高质量模式为 ElevenLabs v3，M3 提供 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1，M4 提供 Higgs TTS 3.1，Caesura 1.3 支持哈俄英三语。
           </p>
           <div className="feature-row" aria-label="功能特点">
-            <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini / Higgs</span>
+            <span>Edge / OmniVoice / Piper / ElevenLabs / Gemini / Higgs / Caesura</span>
             <span>Edge / v3 中哈自动混读</span>
             <span>三种模式均可调倍速</span>
             <span>ISSAI 式表达标签</span>
@@ -1571,6 +1574,16 @@ export default function Home() {
                 <span className="voice-copy">
                   <strong>M4 · Higgs TTS 3.1</strong>
                   <small>哈萨克语 · 全文流式生成 · 声音克隆 · WAV · 无需访问密码</small>
+                </span>
+                <span className="radio-mark" aria-hidden="true" />
+              </label>
+
+              <label className={`voice-option ${engine === "caesura" ? "selected" : ""}`}>
+                <input type="radio" name="engine" value="caesura" checked={engine === "caesura"} onChange={() => selectEngine("caesura")} />
+                <span className="voice-avatar">C</span>
+                <span className="voice-copy">
+                  <strong>Caesura 1.3</strong>
+                  <small>哈萨克语 / 俄语 / 英语 · 23 个音色 · 情绪可调 · 共享服务</small>
                 </span>
                 <span className="radio-mark" aria-hidden="true" />
               </label>
@@ -2141,6 +2154,8 @@ export default function Home() {
             </>
           ) : engine === "higgs" ? (
             <HiggsStudio sourceText={text} />
+          ) : engine === "caesura" ? (
+            <CaesuraStudio sourceText={text} />
           ) : engine === "omnivoice" ? (
             <>
               <div className="broadcast-note" style={{ marginTop: 24 }}>
@@ -2191,7 +2206,7 @@ export default function Home() {
             </>
           )}
 
-          {engine !== "higgs" && engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
+          {engine !== "caesura" && engine !== "higgs" && engine !== "omnivoice" && engine !== "piper" && !isGemini4Live ? (
             <>
           {error ? (
             <div className="error-message" role="alert">
@@ -2429,7 +2444,7 @@ export default function Home() {
       <footer>
         <p>QAZAQ RADIO VOICE · 哈萨克语播音生成器</p>
         <p>
-          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1 · M4 使用 Higgs TTS 3.1 · API Key 仅保存在 Cloudflare 服务端 · {" "}
+          免费模式一基于 Edge TTS · 免费模式二使用 OmniVoice · 免费模式三使用 Piper + ISSAI KazakhTTS 浏览器本地推理 · 高质量模式使用 ElevenLabs v3 · M3 使用 Gemini 3.8 TTS、Gemini 4 Live 和 Gemini Live 1 · M4 使用 Higgs TTS 3.1 · Caesura 1.3 使用作者的公开服务 · API Key 仅保存在 Cloudflare 服务端 · {" "}
           <a href="https://github.com/linshenkx/edge-tts-openai-cf-worker" target="_blank" rel="noreferrer">
             查看免费通道开源项目
           </a>
