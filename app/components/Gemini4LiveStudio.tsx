@@ -24,28 +24,6 @@ type AudioResult = {
 };
 type Mode = "whole" | "auto" | "manual";
 const MODES: Record<Mode, string> = { whole: "整篇生成", auto: "自动分段 · 同一会话", manual: "手动分段 · 同一会话" };
-const LIVE_TOKEN_STORAGE_KEY = "kazakh-broadcast-worker:gemini4-live:access-token";
-
-function readStoredLiveToken() {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(LIVE_TOKEN_STORAGE_KEY)?.trim() ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeStoredLiveToken(token: string) {
-  if (typeof window === "undefined") return;
-  try {
-    const normalized = token.trim();
-    if (normalized) window.localStorage.setItem(LIVE_TOKEN_STORAGE_KEY, normalized);
-    else window.localStorage.removeItem(LIVE_TOKEN_STORAGE_KEY);
-  } catch {
-    // Private browsing or a storage policy may disable localStorage.
-  }
-}
-
 const TRANSCRIPT_STATUS = { matches: "转录文字一致", differs: "转录有差异", unavailable: "缺少转录" };
 
 function detailText(details?: Details) {
@@ -71,7 +49,6 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
   const [text, setText] = useState("");
   const [cuts, setCuts] = useState<number[]>([]);
   const [token, setToken] = useState("");
-  const [rememberToken, setRememberToken] = useState(true);
   const [phase, setPhase] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -82,9 +59,6 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
   const resultUrl = useRef<string | null>(null);
 
   useEffect(() => {
-    const storedToken = readStoredLiveToken();
-    if (storedToken) setToken(storedToken);
-
     const abort = new AbortController();
     void fetch(`${LIVE_PATH}/status`, { cache: "no-store", signal: abort.signal })
       .then(response => response.ok ? response.json() : null)
@@ -220,48 +194,7 @@ export default function Gemini4LiveStudio({ sourceText }: { sourceText: string }
         <div className="field-block">
           <label htmlFor="gemini4-live-token">实验版访问令牌</label>
           <input id="gemini4-live-token" type="password" autoComplete="off" value={token} disabled={pending}
-            onChange={event => {
-              const nextToken = event.target.value;
-              setToken(nextToken);
-              setProbe(null);
-              if (rememberToken) writeStoredLiveToken(nextToken);
-            }} />
-          <div className="gemini-live-token-options" style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 10, marginTop: 8 }}>
-            <label style={{ alignItems: "center", display: "inline-flex", fontSize: 12, fontWeight: 400, gap: 6, letterSpacing: 0 }}>
-              <input
-                type="checkbox"
-                checked={rememberToken}
-                disabled={pending}
-                onChange={event => {
-                  const nextRemember = event.target.checked;
-                  setRememberToken(nextRemember);
-                  if (nextRemember) writeStoredLiveToken(token);
-                  else writeStoredLiveToken("");
-                }}
-                style={{ margin: 0, minHeight: 0, width: "auto" }}
-              />
-              在此浏览器记住我
-            </label>
-            {token && (
-              <button
-                className="text-action"
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  setToken("");
-                  setProbe(null);
-                  writeStoredLiveToken("");
-                  setError("");
-                  setPhase("已清除本浏览器保存的令牌");
-                }}
-              >
-                清除已保存令牌
-              </button>
-            )}
-          </div>
-          <small style={{ color: "var(--muted)", display: "block", fontSize: 11, lineHeight: 1.5, marginTop: 6 }}>
-            令牌只保存在当前浏览器本地，不会写入 GitHub 或 Cloudflare；勾选后重新打开页面会自动恢复。
-          </small>
+            onChange={event => { setToken(event.target.value); setProbe(null); }} />
         </div>
       </div>
 
